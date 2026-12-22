@@ -2,9 +2,23 @@
 
 **Диспетчер задач для Windows 11 x64.** Показывает, какие приложения загружают процессор, занимают память и используют сеть. Раскройте группу, чтобы увидеть расход ресурсов по каждому PID или завершить только зависший процесс. Данные обрабатываются на вашем компьютере.
 
-[**Скачать установщик**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) · [**Скачать переносимый ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Выпуск 0.2.1](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.1) · [English quick start](#english-quick-start)
+[**Скачать установщик 0.2.2**](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe) · [**Переносимый ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Как вернуть диспетчер Windows](#как-вернуть-диспетчер-windows) · [English quick start](#english-quick-start)
 
-Для запуска по **Ctrl+Shift+Esc** используйте [установку одной командой](#как-заменить-диспетчер-задач-windows). Чтобы сначала попробовать программу без изменения системных команд, выберите [переносимый ZIP](#быстрый-запуск-из-zip).
+**По умолчанию Dispecher устанавливается отдельно.** Если сейчас по `Ctrl+Shift+Esc` открывается штатный диспетчер, после обычной установки он продолжит открываться.
+
+> [!WARNING]
+> В старом установщике **0.2.1** команда `install` включала замену. Для установки без замены скачайте [версию 0.2.2](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.2). Проверить версию можно в PowerShell командой `.\Dispatcher-Setup.exe` без аргументов. Первая строка должна быть `Dispatcher Setup 0.2.2`.
+
+Откройте PowerShell в папке с установщиком и выберите **одну** команду.
+
+| Что хотите сделать | Команда для 0.2.2 |
+| --- | --- |
+| [Установить без замены](#установка-без-замены) | `.\Dispatcher-Setup.exe install` |
+| [Открывать Dispecher по Ctrl+Shift+Esc](#как-заменить-диспетчер-задач-windows) | `.\Dispatcher-Setup.exe replace` |
+| [Вернуть штатный диспетчер Windows](#как-вернуть-диспетчер-windows) | `.\Dispatcher-Setup.exe restore` |
+| Проверить, какой диспетчер выбран | `.\Dispatcher-Setup.exe status` |
+
+Чтобы попробовать программу без установки, [распакуйте ZIP](#быстрый-запуск-из-zip).
 
 ![Вкладка «Процессы» с меню группы Microsoft Edge и скоростью сети по приложениям](design/preview.png)
 
@@ -20,18 +34,30 @@
 
 Если программа сообщает об ошибке чтения `localization.json`, восстановите этот файл из архива той же версии. Перед обновлением сохраните собственные переводы.
 
-## Как заменить диспетчер задач Windows
+## Установка без замены
 
-**Скачайте только [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe).** Программа и словарь уже внутри. Откройте папку загрузки в Проводнике, щёлкните по свободному месту правой кнопкой и выберите **«Открыть в терминале»**. Выполните в PowerShell одну команду и подтвердите запрос Windows.
+Скачайте [Dispatcher-Setup.exe 0.2.2](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe). Приложение и переводы уже внутри. В папке загрузки щёлкните правой кнопкой по свободному месту, выберите **«Открыть в терминале»** и выполните в PowerShell одну команду.
 
 ```powershell
 .\Dispatcher-Setup.exe install
 ```
 
-> [!IMPORTANT]
-> Изменение действует **для всех пользователей компьютера** и требует прав администратора. Установщик не подписан. Скачивайте его со [страницы выпуска](https://github.com/xbadmojox/Dispatcher/releases/latest). Сравнить контрольную сумму с [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt) можно командой `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256`.
+Подтвердите запрос Windows для записи в Program Files. Запускайте программу через `C:\Program Files\Dispecher\dispecher.exe`. Можно закрепить её на панели задач.
 
-Утилита помещает `dispecher.exe` и `localization.json` в `C:\Program Files\Dispecher`, проверяет оба файла и настраивает запуск через реестр. Системный файл `Taskmgr.exe` остаётся на месте. Без команды установщик выводит только справку. Повторный `install` для уже подключённой копии с теми же файлами ничего не меняет.
+**Команда сохраняет текущий выбор диспетчера.** Если вы уже включили замену, для её отмены используйте `restore`. Установка поверх другой версии или изменённого словаря остановится, чтобы сохранить ваши файлы. [Как обновиться с 0.2.1](docs/windows-install.md#обновление).
+
+Установщик не подписан. Сравнить контрольную сумму с [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/SHA256SUMS.txt) можно командой `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256`.
+
+## Как заменить диспетчер задач Windows
+
+Только если хотите открывать Dispecher вместо стандартного диспетчера, выполните эту команду. Она работает и на чистой системе, и после обычной установки 0.2.2.
+
+```powershell
+.\Dispatcher-Setup.exe replace
+```
+
+> [!IMPORTANT]
+> Замена действует **для всех пользователей компьютера** и требует прав администратора. Утилита проверяет оба файла, затем меняет настройку запуска в реестре. Системный файл `Taskmgr.exe` остаётся на месте. При чужой команде запуска или фильтрах утилита откажется менять настройку.
 
 ### Как проверить
 
@@ -52,15 +78,17 @@
 .\Dispatcher-Setup.exe status
 ```
 
-### Как вернуть диспетчер Windows
+## Как вернуть диспетчер Windows
 
-**Перед переносом, обновлением или удалением Dispecher** выполните в папке с установщиком следующую команду. Она работает и при отсутствии установленного EXE.
+Если раньше вы включили замену, в том числе в версии **0.2.1**, откройте PowerShell в папке с [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe). Для отмены не требуется заново устанавливать приложение. Команда работает даже при отсутствии `dispecher.exe`.
 
 ```powershell
 .\Dispatcher-Setup.exe restore
 ```
 
-Подтвердите запрос Windows и проверьте `Ctrl+Shift+Esc`. Должен открыться штатный диспетчер. Приложение, словарь и выбранный язык сохраняются. Теперь можно закрыть Dispecher и при необходимости удалить его файлы.
+1. Подтвердите запрос Windows. Штатный запуск вернётся для всех пользователей компьютера.
+2. Нажмите `Ctrl+Shift+Esc` или `Win+R` → `taskmgr`. Должен открыться **Диспетчер задач Windows**.
+3. Dispecher можно по-прежнему запускать из `C:\Program Files\Dispecher\dispecher.exe`. Файлы и выбранный язык сохраняются. Если хотите удалить или переместить приложение, сначала убедитесь, что штатный диспетчер открывается.
 
 <details>
 <summary>Что меняется в реестре и как отменить замену вручную</summary>
@@ -77,7 +105,7 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execu
 
 </details>
 
-Если уже назначена другая программа, обнаружены фильтры, в папке есть лишние файлы или отличается словарь, установка остановится. Сохраните свои переводы и проверьте содержимое папки. Утилита не обновляет другую версию поверх существующей. При прерывании записи файлы остаются в папке для ручной проверки. [Подробно об установке вручную, обновлении и восстановлении](docs/windows-install.md).
+При прерывании записи файлы остаются в папке для ручной проверки. [Подробно об установке вручную, обновлении и восстановлении](docs/windows-install.md).
 
 ## Что можно сделать
 
@@ -131,7 +159,14 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execu
 2. Run `dispecher.exe`. Open **Параметры** in the top right and select **English** from the first dropdown. The app remembers your choice.
 3. Click **Network** on the **Processes** tab to sort by traffic. Expand an app to see each process. A dash means the app needs another sample or Windows denied access to the counter.
 
-To use Dispatcher for **Ctrl+Shift+Esc** on this PC, download [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) and run `.\Dispatcher-Setup.exe install` in PowerShell from the download folder. This affects **all users** and requires administrator approval. Run `.\Dispatcher-Setup.exe status` to check the selection. Run `.\Dispatcher-Setup.exe restore` **before moving or deleting** the installed files to bring back Windows Task Manager. The setup utility prints messages in Russian.
+[Setup 0.2.2](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe) supports a standalone installation. **Avoid the old 0.2.1 installer for this purpose** because its `install` command also enabled replacement. Open PowerShell in the download folder and choose one command.
+
+- `.\Dispatcher-Setup.exe install` installs the app in `C:\Program Files\Dispecher` and keeps the current Task Manager selection. Launch `dispecher.exe` from that folder.
+- `.\Dispatcher-Setup.exe replace` installs the app and makes it the default for **Ctrl+Shift+Esc** for all users.
+- `.\Dispatcher-Setup.exe restore` brings back Windows Task Manager for all users and keeps your app files. Use this **before moving or deleting** an active replacement.
+- `.\Dispatcher-Setup.exe status` shows the current selection.
+
+Windows may request administrator approval. The setup utility prints messages in Russian.
 
 ![Settings with English selected in the language dropdown](design/language.png)
 

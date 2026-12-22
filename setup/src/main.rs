@@ -102,7 +102,7 @@ fn verify_files(dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn install(base: &RegKey, dir: &Path) -> io::Result<()> {
+fn replace(base: &RegKey, dir: &Path) -> io::Result<()> {
     match inspect(base, dir)? {
         State::Other => return Err(io::Error::other(CONFLICT)),
         State::Installed => return verify_files(dir),
@@ -161,6 +161,7 @@ fn elevated(verb: &str) -> io::Result<()> {
         lpFile: exe.as_ptr(),
         lpParameters: match verb {
             "install" => w!("install"),
+            "replace" => w!("replace"),
             "restore" => w!("restore"),
             _ => unreachable!(),
         },
@@ -190,6 +191,42 @@ fn elevated(verb: &str) -> io::Result<()> {
 fn run(verb: &str) -> io::Result<()> {
     let dir = Path::new(APP_DIR);
     let machine = RegKey::predef(HKEY_LOCAL_MACHINE);
+    if matches!(verb, "install" | "replace") {
+        let programs: String = machine
+            .open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion")?
+            .get_value("ProgramFilesDir")?;
+        if !programs.eq_ignore_ascii_case(r"C:\Program Files") {
+            return Err(io::Error::other(
+                "Требуется стандартное расположение C:\\Program Files.",
+            ));
+        }
+    }
+    dispatch(verb, &machine, dir, unsafe { IsUserAnAdmin() != 0 })
+}
+
+fn dispatch(verb: &str, machine: &RegKey, dir: &Path, admin: bool) -> io::Result<()> {
+    // Installing files must not depend on access to the Task Manager configuration.
+    if verb == "install" {
+        if !admin && optional(dir.symlink_metadata())?.is_none() {
+            println!(
+                "Для записи в Program Files подтвердите запрос Windows. Выбор диспетчера сохранится."
+            );
+            elevated(verb)?;
+            verify_files(dir)?;
+        } else {
+            deploy(dir, || verify_files(dir))?;
+        }
+        println!(
+            "Установлен Dispecher {}. Выбор диспетчера задач не изменён.",
+            env!("CARGO_PKG_VERSION")
+        );
+        println!(
+            "Для запуска откройте {}",
+            dir.join("dispecher.exe").display()
+        );
+        return Ok(());
+    }
+
     let base = machine.open_subkey_with_flags(BASE, KEY_READ | KEY_WOW64_64KEY)?;
     let current = inspect(&base, dir)?;
     if verb == "status" {
@@ -207,33 +244,31 @@ fn run(verb: &str) -> io::Result<()> {
     if current == State::Other {
         return Err(io::Error::other(CONFLICT));
     }
-    let installing = verb == "install";
-    if installing {
-        let programs: String = machine
-            .open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion")?
-            .get_value("ProgramFilesDir")?;
-        if !programs.eq_ignore_ascii_case(r"C:\Program Files") {
-            return Err(io::Error::other(
-                "Требуется стандартное расположение C:\\Program Files.",
-            ));
-        }
-        if optional(dir.symlink_metadata())?.is_some() {
-            verify_files(dir)?;
-        }
+    let replacing = match verb {
+        "replace" => true,
+        "restore" => false,
+        _ => return Err(io::Error::other("Неизвестная команда.")),
+    };
+    if replacing && optional(dir.symlink_metadata())?.is_some() {
+        verify_files(dir)?;
     }
-    if installing != (current == State::Installed) {
-        if unsafe { IsUserAnAdmin() } == 0 {
-            println!("Изменение затронет всех пользователей. Подтвердите запрос Windows.");
+    if replacing != (current == State::Installed) {
+        if !admin {
+            if replacing {
+                println!("Dispecher заменит диспетчер задач Windows для всех пользователей.");
+            } else {
+                println!("Для всех пользователей вернётся диспетчер задач Windows.");
+            }
             elevated(verb)?;
-        } else if installing {
+        } else if replacing {
             let writable = machine
                 .open_subkey_with_flags(BASE, KEY_READ | KEY_CREATE_SUB_KEY | KEY_WOW64_64KEY)?;
-            install(&writable, dir)?;
+            replace(&writable, dir)?;
         } else {
             restore(&base, dir)?;
         }
     }
-    let expected = if installing {
+    let expected = if replacing {
         State::Installed
     } else {
         State::Standard
@@ -241,7 +276,7 @@ fn run(verb: &str) -> io::Result<()> {
     if inspect(&base, dir)? != expected {
         return Err(io::Error::other(CONFLICT));
     }
-    if installing {
+    if replacing {
         verify_files(dir)?;
         println!(
             "Выбран Dispecher {}. Нажмите Ctrl+Shift+Esc.",
@@ -256,7 +291,12 @@ fn run(verb: &str) -> io::Result<()> {
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
-        [verb] if matches!(verb.to_str(), Some("install" | "restore" | "status")) => {
+        [verb]
+            if matches!(
+                verb.to_str(),
+                Some("install" | "replace" | "restore" | "status")
+            ) =>
+        {
             if let Err(error) = run(verb.to_str().unwrap()) {
                 eprintln!("{error}");
                 return ExitCode::FAILURE;
@@ -264,7 +304,12 @@ fn main() -> ExitCode {
         }
         _ => {
             println!(
-                "Dispatcher-Setup.exe install   Установить Dispecher вместо диспетчера задач Windows для всех пользователей\nDispatcher-Setup.exe restore   Вернуть диспетчер задач Windows\nDispatcher-Setup.exe status    Проверить текущую настройку"
+                "Dispatcher Setup {}\n\
+                 Dispatcher-Setup.exe install   Установить Dispecher без замены диспетчера задач\n\
+                 Dispatcher-Setup.exe replace   Установить Dispecher вместо диспетчера Windows для всех пользователей\n\
+                 Dispatcher-Setup.exe restore   Вернуть диспетчер Windows, сохранив Dispecher\n\
+                 Dispatcher-Setup.exe status    Проверить текущую настройку",
+                env!("CARGO_PKG_VERSION")
             );
             if !args.is_empty() {
                 return ExitCode::from(2);
