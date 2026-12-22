@@ -2,16 +2,13 @@
 
 **Диспетчер задач для Windows 11 x64.** Показывает, какие приложения загружают процессор, занимают память и используют сеть. Раскройте группу, чтобы увидеть расход ресурсов по каждому PID или завершить только зависший процесс. Данные обрабатываются на вашем компьютере.
 
-[**Скачать установщик 0.2.2**](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe) · [**Переносимый ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Как вернуть диспетчер Windows](#как-вернуть-диспетчер-windows) · [English quick start](#english-quick-start)
+[**Скачать установщик**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) · [**Переносимый ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Как вернуть диспетчер Windows](#как-вернуть-диспетчер-windows) · [English quick start](#english-quick-start) · [GPLv3](LICENSE)
 
 **По умолчанию Dispecher устанавливается отдельно.** Если сейчас по `Ctrl+Shift+Esc` открывается штатный диспетчер, после обычной установки он продолжит открываться.
 
-> [!WARNING]
-> В старом установщике **0.2.1** команда `install` включала замену. Для установки без замены скачайте [версию 0.2.2](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.2). Проверить версию можно в PowerShell командой `.\Dispatcher-Setup.exe` без аргументов. Первая строка должна быть `Dispatcher Setup 0.2.2`.
-
 Откройте PowerShell в папке с установщиком и выберите **одну** команду.
 
-| Что хотите сделать | Команда для 0.2.2 |
+| Что хотите сделать | Команда PowerShell |
 | --- | --- |
 | [Установить без замены](#установка-без-замены) | `.\Dispatcher-Setup.exe install` |
 | [Открывать Dispecher по Ctrl+Shift+Esc](#как-заменить-диспетчер-задач-windows) | `.\Dispatcher-Setup.exe replace` |
@@ -36,7 +33,7 @@
 
 ## Установка без замены
 
-Скачайте [Dispatcher-Setup.exe 0.2.2](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe). Приложение и переводы уже внутри. В папке загрузки щёлкните правой кнопкой по свободному месту, выберите **«Открыть в терминале»** и выполните в PowerShell одну команду.
+Скачайте [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe). Приложение и переводы уже внутри. В папке загрузки щёлкните правой кнопкой по свободному месту, выберите **«Открыть в терминале»** и выполните в PowerShell одну команду.
 
 ```powershell
 .\Dispatcher-Setup.exe install
@@ -44,13 +41,13 @@
 
 Подтвердите запрос Windows для записи в Program Files. Запускайте программу через `C:\Program Files\Dispecher\dispecher.exe`. Можно закрепить её на панели задач.
 
-**Команда сохраняет текущий выбор диспетчера.** Если вы уже включили замену, для её отмены используйте `restore`. Установка поверх другой версии или изменённого словаря остановится, чтобы сохранить ваши файлы. [Как обновиться с 0.2.1](docs/windows-install.md#обновление).
+**Команда сохраняет текущий выбор диспетчера.** Если вы уже включили замену, для её отмены используйте `restore`. Установка поверх другой версии или изменённого словаря остановится, чтобы сохранить ваши файлы. [Как обновить приложение](docs/windows-install.md#обновление).
 
-Установщик не подписан. Сравнить контрольную сумму с [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/SHA256SUMS.txt) можно командой `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256`.
+[Сведения о цифровой подписи](#code-signing-policy). Сравнить контрольную сумму с [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt) можно командой `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256`.
 
 ## Как заменить диспетчер задач Windows
 
-Только если хотите открывать Dispecher вместо стандартного диспетчера, выполните эту команду. Она работает и на чистой системе, и после обычной установки 0.2.2.
+Только если хотите открывать Dispecher вместо стандартного диспетчера, выполните эту команду. Она работает и на чистой системе, и после обычной установки.
 
 ```powershell
 .\Dispatcher-Setup.exe replace
@@ -61,7 +58,7 @@
 
 ### Как проверить
 
-Нажмите **Ctrl+Shift+Esc**, откройте «Производительность» и сверните окно. Нажмите сочетание ещё раз. Восстановится то же окно с выбранной вкладкой и прежним PID. Начиная с 0.2.1, в одном сеансе Windows на одну папку установки приходится одно окно. Переносимая копия в другой папке запускается отдельно.
+Нажмите **Ctrl+Shift+Esc**, откройте «Производительность» и сверните окно. Нажмите сочетание ещё раз. Восстановится то же окно с выбранной вкладкой и прежним PID. В одном сеансе Windows на одну папку установки приходится одно окно. Переносимая копия в другой папке запускается отдельно.
 
 | Способ запуска | Проверка на Windows 11 Pro x64, сборка 26300 |
 | --- | --- |
@@ -80,7 +77,7 @@
 
 ## Как вернуть диспетчер Windows
 
-Если раньше вы включили замену, в том числе в версии **0.2.1**, откройте PowerShell в папке с [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe). Для отмены не требуется заново устанавливать приложение. Команда работает даже при отсутствии `dispecher.exe`.
+Если вы включили замену, откройте PowerShell в папке с [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe). Для отмены не требуется заново устанавливать приложение. Команда работает даже при отсутствии `dispecher.exe`.
 
 ```powershell
 .\Dispatcher-Setup.exe restore
@@ -159,7 +156,7 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execu
 2. Run `dispecher.exe`. Open **Параметры** in the top right and select **English** from the first dropdown. The app remembers your choice.
 3. Click **Network** on the **Processes** tab to sort by traffic. Expand an app to see each process. A dash means the app needs another sample or Windows denied access to the counter.
 
-[Setup 0.2.2](https://github.com/xbadmojox/Dispatcher/releases/download/v0.2.2/Dispatcher-Setup.exe) supports a standalone installation. **Avoid the old 0.2.1 installer for this purpose** because its `install` command also enabled replacement. Open PowerShell in the download folder and choose one command.
+[Setup for Windows x64](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) supports a standalone installation. Open PowerShell in the download folder and choose one command.
 
 - `.\Dispatcher-Setup.exe install` installs the app in `C:\Program Files\Dispecher` and keeps the current Task Manager selection. Launch `dispecher.exe` from that folder.
 - `.\Dispatcher-Setup.exe replace` installs the app and makes it the default for **Ctrl+Shift+Esc** for all users.
@@ -201,7 +198,7 @@ Right-click a process to open its file location, copy its PID or end the task. E
 Программа написана на Rust с интерфейсом на egui. Для сборки понадобятся стабильный Rust для MSVC с поддержкой редакции 2024, Visual Studio Build Tools с компонентами C++ и Windows SDK.
 
 ```powershell
-git clone git@github.com:xbadmojox/Dispatcher.git
+git clone https://github.com/xbadmojox/Dispatcher.git
 cd Dispatcher
 cargo build --release --locked
 .\target\release\dispecher.exe
@@ -235,3 +232,21 @@ cargo build --release --locked
 Режим `screenshots` сохраняет кадры своего окна с реальными названиями процессов в `target/ui/` и закрывается. Последняя команда возвращает обычную сборку.
 
 </details>
+## Code signing policy
+
+**Версия 0.2.2 и более ранние выпуски не подписаны.** Участие проекта в программе [SignPath Foundation](https://signpath.org/) пока не подтверждено. Контрольные суммы SHA-256 позволяют сравнить файлы с опубликованными, но не подтверждают личность издателя.
+
+The project is preparing to use SignPath Foundation. The following credit applies **only to releases signed under the Foundation program**.
+
+Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- **Committers and reviewers** — [Nikolay Kelchin (@xbadmojox)](https://github.com/xbadmojox).
+- **Approvers** — [Nikolay Kelchin (@xbadmojox)](https://github.com/xbadmojox). Release signing requests require manual approval.
+
+### Privacy policy
+
+Dispatcher reads process and performance data locally. Neither the application nor the installer sends telemetry, process names, network statistics or other personal data to the developer or third parties. The language preference is stored on the device. Programs launched by the user have their own network and privacy settings.
+
+## Лицензия
+
+Copyright © 2026 Nikolay Kelchin. Исходный код Dispatcher, включая установщик, распространяется по [GNU General Public License версии 3](LICENSE) (`GPL-3.0-only`). Сторонние библиотеки сохраняют собственные лицензии.
