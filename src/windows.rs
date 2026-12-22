@@ -23,31 +23,46 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
 }
 
 pub fn windows() -> HashMap<u32, HWND> {
+    top_level_windows(true)
+}
+
+fn top_level_windows(require_title: bool) -> HashMap<u32, HWND> {
+    struct Search {
+        require_title: bool,
+        ids: HashMap<u32, HWND>,
+    }
     unsafe extern "system" fn visit(hwnd: HWND, data: LPARAM) -> i32 {
         // EnumWindows calls synchronously with the pointer supplied below.
         unsafe {
+            let search = &mut *(data as *mut Search);
             if IsWindowVisible(hwnd) != 0
-                && GetWindowTextLengthW(hwnd) > 0
+                && (!search.require_title || GetWindowTextLengthW(hwnd) > 0)
                 && GetWindow(hwnd, GW_OWNER).is_null()
                 && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW == 0
             {
                 let mut pid = 0;
                 GetWindowThreadProcessId(hwnd, &mut pid);
-                (*(data as *mut HashMap<u32, HWND>))
-                    .entry(pid)
-                    .or_insert(hwnd);
+                search.ids.entry(pid).or_insert(hwnd);
             }
         }
         1
     }
-    let mut ids = HashMap::new();
+    let mut search = Search {
+        require_title,
+        ids: HashMap::new(),
+    };
     unsafe {
-        EnumWindows(Some(visit), std::ptr::from_mut(&mut ids) as LPARAM);
+        EnumWindows(Some(visit), std::ptr::from_mut(&mut search) as LPARAM);
     }
-    ids
+    search.ids
 }
 
 struct ProcessHandle(OwnedHandle);
+
+#[cfg(not(feature = "screenshots"))]
+mod instance;
+#[cfg(not(feature = "screenshots"))]
+pub use instance::single_instance;
 
 fn end_allowed(pid: u32, critical: Option<bool>) -> bool {
     pid > 4 && pid != std::process::id() && critical == Some(false)
@@ -103,6 +118,19 @@ impl ProcessHandle {
         (ok != 0 && ticks != 0).then_some(ticks)
     }
 
+    fn image_path(&self) -> std::io::Result<std::path::PathBuf> {
+        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+        let mut buffer = [0u16; 1024];
+        let mut len = buffer.len() as u32;
+        if unsafe {
+            QueryFullProcessImageNameW(self.0.as_raw_handle(), 0, buffer.as_mut_ptr(), &mut len)
+        } == 0
+        {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(OsString::from_wide(&buffer[..len as usize]).into())
+    }
+
     fn safe_to_end(&self, pid: u32) -> bool {
         let mut critical = 1;
         let known = unsafe { IsProcessCritical(self.0.as_raw_handle(), &mut critical) } != 0;
@@ -129,13 +157,11 @@ pub fn process_info(pid: u32, path: &mut std::path::PathBuf) -> ProcessInfo {
     let handle = process.0.as_raw_handle();
     let started = process.started().unwrap_or_default();
     unsafe {
-        use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-        let mut buffer = [0u16; 1024];
-        let mut len = buffer.len() as u32;
         // Prefer the image name from the very handle that supplied the creation time.
-        let known_path = QueryFullProcessImageNameW(handle, 0, buffer.as_mut_ptr(), &mut len) != 0;
-        if known_path {
-            *path = OsString::from_wide(&buffer[..len as usize]).into();
+        let image = process.image_path();
+        let known_path = image.is_ok();
+        if let Ok(image) = image {
+            *path = image;
         }
         let mut state = PROCESS_POWER_THROTTLING_STATE {
             Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,

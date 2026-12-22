@@ -1,3 +1,4 @@
 /target/
+/setup/target/
 /.tools/
 *.pdb

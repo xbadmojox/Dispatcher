@@ -1,14 +1,16 @@
 # Dispatcher
 
-**Переносимый диспетчер задач для Windows 11 x64.** Показывает, какие приложения загружают процессор, занимают память и используют сеть. Раскройте группу, чтобы увидеть расход ресурсов по каждому PID или завершить только зависший процесс. Данные обрабатываются на вашем компьютере.
+**Диспетчер задач для Windows 11 x64.** Показывает, какие приложения загружают процессор, занимают память и используют сеть. Раскройте группу, чтобы увидеть расход ресурсов по каждому PID или завершить только зависший процесс. Данные обрабатываются на вашем компьютере.
 
-[**Скачать для Windows x64**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Что нового в 0.2.0](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.0) · [SHA-256](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt) · [English quick start](#english-quick-start)
+[**Скачать установщик**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) · [**Скачать переносимый ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Выпуск 0.2.1](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.1) · [English quick start](#english-quick-start)
+
+Для запуска по **Ctrl+Shift+Esc** используйте [установку одной командой](#как-заменить-диспетчер-задач-windows). Чтобы сначала попробовать программу без изменения системных команд, выберите [переносимый ZIP](#быстрый-запуск-из-zip).
 
 ![Вкладка «Процессы» с меню группы Microsoft Edge и скоростью сети по приложениям](design/preview.png)
 
 *Версия 0.2.0 с демонстрационными данными. У Microsoft Edge девять процессов, вместе они используют 9,7 Мбит/с.*
 
-## Быстрый запуск
+## Быстрый запуск из ZIP
 
 1. Скачайте [Dispatcher-windows-x64.zip](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) из последнего выпуска.
 2. Распакуйте **оба файла в одну папку**. В `dispecher.exe` находится программа, в `localization.json` — переводы.
@@ -16,7 +18,66 @@
 
 Для запуска нужны Windows 11 x64 и графический драйвер с поддержкой OpenGL. Установщик и Rust не требуются. Программа работает с правами текущего пользователя.
 
-**Обновление с 0.1.0.** Закройте старое окно и распакуйте новый архив. С версии 0.2.0 словарь обязателен. Если программа сообщает об ошибке чтения `localization.json`, восстановите этот файл из архива той же версии.
+Если программа сообщает об ошибке чтения `localization.json`, восстановите этот файл из архива той же версии. Перед обновлением сохраните собственные переводы.
+
+## Как заменить диспетчер задач Windows
+
+**Скачайте только [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe).** Программа и словарь уже внутри. Откройте папку загрузки в Проводнике, щёлкните по свободному месту правой кнопкой и выберите **«Открыть в терминале»**. Выполните в PowerShell одну команду и подтвердите запрос Windows.
+
+```powershell
+.\Dispatcher-Setup.exe install
+```
+
+> [!IMPORTANT]
+> Изменение действует **для всех пользователей компьютера** и требует прав администратора. Установщик не подписан. Скачивайте его со [страницы выпуска](https://github.com/xbadmojox/Dispatcher/releases/latest). Сравнить контрольную сумму с [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt) можно командой `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256`.
+
+Утилита помещает `dispecher.exe` и `localization.json` в `C:\Program Files\Dispecher`, проверяет оба файла и настраивает запуск через реестр. Системный файл `Taskmgr.exe` остаётся на месте. Без команды установщик выводит только справку. Повторный `install` для уже подключённой копии с теми же файлами ничего не меняет.
+
+### Как проверить
+
+Нажмите **Ctrl+Shift+Esc**, откройте «Производительность» и сверните окно. Нажмите сочетание ещё раз. Восстановится то же окно с выбранной вкладкой и прежним PID. Начиная с 0.2.1, в одном сеансе Windows на одну папку установки приходится одно окно. Переносимая копия в другой папке запускается отдельно.
+
+| Способ запуска | Проверка на Windows 11 Pro x64, сборка 26300 |
+| --- | --- |
+| `Ctrl+Shift+Esc` | Первый вызов открыл Dispecher, повторный восстановил свёрнутое окно |
+| `Ctrl+Alt+Del` → «Диспетчер задач» | Запуск подтверждён вручную на защищённом экране |
+| `Win+R` → `taskmgr` | Открылось существующее окно |
+| Ярлыки «Пуска» и меню `Win+X` | Оба системных ярлыка проверены прямым запуском |
+| `taskmgr.exe` из `System32` и `SysWOW64` | Оба вызова вернули прежнее окно |
+| Правый щелчок по панели задач → «Диспетчер задач» | Отдельно не проверено |
+
+Чтобы узнать, какой диспетчер выбран, выполните команду ниже. Если выбран Dispecher, утилита также сравнит установленные файлы с файлами своего выпуска.
+
+```powershell
+.\Dispatcher-Setup.exe status
+```
+
+### Как вернуть диспетчер Windows
+
+**Перед переносом, обновлением или удалением Dispecher** выполните в папке с установщиком следующую команду. Она работает и при отсутствии установленного EXE.
+
+```powershell
+.\Dispatcher-Setup.exe restore
+```
+
+Подтвердите запрос Windows и проверьте `Ctrl+Shift+Esc`. Должен открыться штатный диспетчер. Приложение, словарь и выбранный язык сохраняются. Теперь можно закрыть Dispecher и при необходимости удалить его файлы.
+
+<details>
+<summary>Что меняется в реестре и как отменить замену вручную</summary>
+
+Утилита задаёт строковый параметр `Debugger` типа `REG_SZ` в следующем разделе реестра.
+
+```text
+HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\taskmgr.exe
+```
+
+Точное значение с кавычками — `"C:\Program Files\Dispecher\dispecher.exe"`.
+
+Если установщика больше нет, нажмите `Win+R`, введите `regedit` и подтвердите запрос Windows. Откройте указанный раздел и сохраните его через **Файл → Экспорт → Выбранная ветвь**. При другой команде или наличии фильтров остановитесь и выясните, кто их настроил. Только при точном совпадении значения и отсутствии фильтров удалите **один параметр** `Debugger`. Сохраните сам раздел и остальные параметры. Проверьте запуск через `Win+R` → `taskmgr`.
+
+</details>
+
+Если уже назначена другая программа, обнаружены фильтры, в папке есть лишние файлы или отличается словарь, установка остановится. Сохраните свои переводы и проверьте содержимое папки. Утилита не обновляет другую версию поверх существующей. При прерывании записи файлы остаются в папке для ручной проверки. [Подробно об установке вручную, обновлении и восстановлении](docs/windows-install.md).
 
 ## Что можно сделать
 
@@ -70,6 +131,8 @@
 2. Run `dispecher.exe`. Open **Параметры** in the top right and select **English** from the first dropdown. The app remembers your choice.
 3. Click **Network** on the **Processes** tab to sort by traffic. Expand an app to see each process. A dash means the app needs another sample or Windows denied access to the counter.
 
+To use Dispatcher for **Ctrl+Shift+Esc** on this PC, download [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) and run `.\Dispatcher-Setup.exe install` in PowerShell from the download folder. This affects **all users** and requires administrator approval. Run `.\Dispatcher-Setup.exe status` to check the selection. Run `.\Dispatcher-Setup.exe restore` **before moving or deleting** the installed files to bring back Windows Task Manager. The setup utility prints messages in Russian.
+
 ![Settings with English selected in the language dropdown](design/language.png)
 
 Right-click a process to open its file location, copy its PID or end the task. Ending a group closes all matching processes and can cause loss of unsaved work.
@@ -109,7 +172,7 @@ cargo build --release --locked
 .\target\release\dispecher.exe
 ```
 
-Для переносимой сборки со статической средой выполнения MSVC запустите команду ниже. Готовый архив `target\dist\Dispatcher-windows-x64.zip` содержит `dispecher.exe` со встроенным значком и `localization.json`.
+Для сборки выпуска x64 со статической средой выполнения MSVC запустите команду ниже. В `target\dist` появятся архив `Dispatcher-windows-x64.zip`, автономный установщик `Dispatcher-Setup.exe` и контрольные суммы `SHA256SUMS.txt`. Скрипт собирает основное приложение, затем передаёт этот же EXE в отдельный проект [setup](setup) для встраивания. Сборка не меняет системные настройки.
 
 ```powershell
 .\scripts\package.ps1
@@ -121,7 +184,7 @@ cargo build --release --locked
 .\scripts\verify.ps1
 ```
 
-Сценарий проверяет форматирование, запускает Clippy и тесты, собирает исполняемый файл. Обёртка `scripts/cargo.ps1` использует локальный Rust из `.tools`, если он установлен. Интеграционные тесты требуют работающую службу RpcSs. Для проверки завершения тесты создают отдельные процессы `findstr.exe`.
+Сценарий проверяет форматирование, запускает Clippy и тесты обоих проектов, собирает основное приложение. Тесты установки используют временную папку и отдельный тестовый раздел реестра текущего пользователя. [Интерактивная проверка одного окна](docs/windows-install.md#проверка-из-исходников) запускается отдельно. Обёртка `scripts/cargo.ps1` использует локальный Rust из `.tools`, если он установлен. Интеграционные тесты требуют работающую службу RpcSs. Для проверки завершения тесты создают отдельные процессы `findstr.exe`.
 
 <details>
 <summary>Снимки интерфейса для проверки</summary>

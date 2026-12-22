@@ -7,3 +7,16 @@ Invoke-ProjectCargo fmt --all '--' --check
 Invoke-ProjectCargo clippy --locked --all-targets --all-features '--' -D warnings
 Invoke-ProjectCargo test --locked
 Invoke-ProjectCargo build --locked --release
+
+$root = Split-Path $PSScriptRoot
+$manifest = Join-Path $root 'setup\Cargo.toml'
+$target = Join-Path $root 'target'
+$payload = $env:DISPECHER_PAYLOAD
+try {
+    $env:DISPECHER_PAYLOAD = (Get-Item -LiteralPath "$target\release\dispecher.exe").FullName
+    Invoke-ProjectCargo fmt --manifest-path $manifest '--' --check
+    Invoke-ProjectCargo clippy --locked --manifest-path $manifest --target-dir $target --all-targets '--' -D warnings
+    Invoke-ProjectCargo test --locked --manifest-path $manifest --target-dir $target
+} finally {
+    $env:DISPECHER_PAYLOAD = $payload
+}

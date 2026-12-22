@@ -10,7 +10,11 @@ mod windows;
 use eframe::egui;
 use language::{DICTIONARY, Localization};
 
-fn main() -> eframe::Result {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(not(feature = "screenshots"))]
+    let Some(_instance) = windows::single_instance()? else {
+        return Ok(());
+    };
     let path = std::env::current_exe()
         .expect("current_exe")
         .with_file_name(DICTIONARY);
@@ -74,5 +78,6 @@ fn main() -> eframe::Result {
         "Dispecher",
         options,
         Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, locale)))),
-    )
+    )?;
+    Ok(())
 }

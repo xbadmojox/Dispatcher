@@ -1,0 +1,18 @@
+[package]
+name = "dispatcher-setup"
+version = "0.2.1"
+edition = "2024"
+publish = false
+
+[dependencies]
+winreg = "0.55"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_System_Registry", "Win32_System_Threading",
+    "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"
+] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[profile.release]
+strip = true
