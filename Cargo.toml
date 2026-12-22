@@ -27,6 +27,9 @@ windows-sys = { version = "0.61", features = [
 winresource = { version = "0.1", default-features = false }
 ico = "0.5"
 
+[dev-dependencies]
+ico = "0.5"
+
 [profile.dev]
 debug = 0
 

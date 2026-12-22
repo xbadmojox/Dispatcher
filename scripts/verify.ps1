@@ -1,3 +1,5 @@
+param([switch]$Headless)
+
 $ErrorActionPreference = 'Stop'
 function Invoke-ProjectCargo {
     & "$PSScriptRoot\cargo.ps1" @args
@@ -5,7 +7,12 @@ function Invoke-ProjectCargo {
 }
 Invoke-ProjectCargo fmt --all '--' --check
 Invoke-ProjectCargo clippy --locked --all-targets --all-features '--' -D warnings
-Invoke-ProjectCargo test --locked
+if ($Headless) {
+    # Hosted runners lack an interactive shell. The EXE resource test still runs.
+    Invoke-ProjectCargo test --locked '--' --skip windows::tests::windows_shell_shows_three_ascending_mint_bars
+} else {
+    Invoke-ProjectCargo test --locked
+}
 Invoke-ProjectCargo build --locked --release
 
 $root = Split-Path $PSScriptRoot

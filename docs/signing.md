@@ -23,7 +23,7 @@
 
 В [Actions → Windows release](https://github.com/xbadmojox/Dispatcher/actions/workflows/release.yml) нажмите **Run workflow** и выберите `main`. Ручной прогон проверяет приложение, установщик, ZIP и отклонение неподписанных файлов. Он не получает токен SignPath и ничего не публикует.
 
-Локально те же проверки можно выполнить в PowerShell 7.
+На сервере сборки сценарий с параметром `-Headless` проверяет значок по данным EXE без обращения к интерактивной оболочке. Локально в PowerShell 7 можно выполнить полный набор проверок, включая отображение значка через Windows Shell.
 
 ```powershell
 .\scripts\verify.ps1
