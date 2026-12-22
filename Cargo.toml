@@ -1,6 +1,6 @@
 [package]
 name = "dispecher"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 publish = false
 
@@ -8,16 +8,23 @@ publish = false
 screenshots = ["dep:image"]
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts"] }
 sysinfo = { version = "0.37", default-features = false, features = ["system", "network"] }
 winreg = "0.55"
 windows-sys = { version = "0.61", features = [
+    "Wdk_System_Threading",
     "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem",
     "Win32_System_Performance", "Win32_System_Services", "Win32_System_Threading",
     "Win32_UI_Controls_Dialogs", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
     "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"
 ] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+ico = "0.5"
 
 [profile.dev]
 debug = 0

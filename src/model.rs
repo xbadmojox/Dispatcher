@@ -45,18 +45,6 @@ impl View {
         }
     }
 
-    pub fn pages() -> &'static [&'static str] {
-        &[
-            "Процессы",
-            "Производительность",
-            "Журнал приложений",
-            "Автозагрузка приложений",
-            "Сведения",
-            "Службы",
-            "Параметры",
-        ]
-    }
-
     pub fn open(&mut self, index: usize) {
         self.linked_pid = None;
         self.current = index;
@@ -98,6 +86,8 @@ pub struct Process {
     pub cpu: f32,
     pub memory: u64,
     pub io: f32,
+    pub network_bytes: Option<u64>,
+    pub network: Option<f64>,
     pub total: Counters,
 }
 
@@ -115,6 +105,7 @@ pub struct Group<'a> {
     pub cpu: f32,
     pub memory: u64,
     pub io: f32,
+    pub network: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
@@ -192,6 +183,9 @@ pub fn groups<'a>(rows: &'a [Process], query: &str, sort: Sort) -> Vec<Group<'a>
         group.cpu += p.cpu;
         group.memory += p.memory;
         group.io += p.io;
+        if let Some(rate) = p.network {
+            *group.network.get_or_insert(0.) += rate;
+        }
     }
     let mut list: Vec<_> = by_image
         .into_values()
@@ -212,6 +206,10 @@ pub fn groups<'a>(rows: &'a [Process], query: &str, sort: Sort) -> Vec<Group<'a>
             2 => a.cpu.total_cmp(&b.cpu),
             3 => a.memory.cmp(&b.memory),
             4 => a.io.total_cmp(&b.io),
+            5 => match (a.network, b.network) {
+                (Some(a), Some(b)) => a.total_cmp(&b),
+                _ => a.network.is_some().cmp(&b.network.is_some()),
+            },
             _ => name(),
         };
         a.section()
@@ -226,7 +224,7 @@ pub fn groups<'a>(rows: &'a [Process], query: &str, sort: Sort) -> Vec<Group<'a>
 pub struct History {
     pub totals: HashMap<String, Counters>,
     pub points: VecDeque<[f32; 4]>,
-    previous: HashMap<(u32, u64), Counters>,
+    previous: HashMap<(u32, u64), (Counters, Option<u64>)>,
 }
 
 impl History {
@@ -235,17 +233,23 @@ impl History {
         for p in rows {
             let key = (p.pid, p.started);
             let sum = self.totals.entry(p.exe.clone()).or_default();
-            if let Some(old) = self.previous.get(&key) {
+            p.network = None;
+            if let Some((old, previous_bytes)) = self.previous.get(&key) {
                 let read = p.total.read.saturating_sub(old.read);
                 let written = p.total.written.saturating_sub(old.written);
                 sum.cpu_ms += p.total.cpu_ms.saturating_sub(old.cpu_ms);
                 sum.read += read;
                 sum.written += written;
                 if seconds > 0. {
+                    if let (Some(new), Some(old)) = (p.network_bytes, previous_bytes)
+                        && let Some(bytes) = new.checked_sub(*old)
+                    {
+                        p.network = Some(bytes as f64 * 8. / (f64::from(seconds) * 1_000_000.));
+                    }
                     p.io = (read as f32 + written as f32) / seconds;
                 }
             }
-            next.insert(key, p.total);
+            next.insert(key, (p.total, p.network_bytes));
         }
         self.previous = next;
         if self.points.len() == 60 {
@@ -258,6 +262,50 @@ impl History {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_speed_uses_measured_bytes_and_skips_resets_and_reused_pids() {
+        let mut h = History::default();
+        let mut p = Process {
+            pid: 44,
+            started: 100,
+            ..Default::default()
+        };
+        for (start, bytes, expected) in [
+            (100, Some(100), None),
+            (100, Some(250_100), Some(1.0)),
+            (100, Some(250_100), Some(0.0)),
+            (100, Some(10), None),
+            (101, Some(500_000), None),
+            (101, None, None),
+            (101, Some(900_000), None),
+        ] {
+            p.started = start;
+            p.network_bytes = bytes;
+            h.record(std::slice::from_mut(&mut p), 2., [0.; 4]);
+            assert_eq!(p.network, expected);
+        }
+    }
+
+    #[test]
+    fn network_sort_and_filter_count_only_the_matching_group_members() {
+        let mut data = sample();
+        data[1].window = false;
+        data[0].network = Some(2.);
+        data[1].network = Some(4.);
+        data[2].network = Some(5.);
+        let sort = Sort {
+            column: 5,
+            descending: true,
+        };
+        let list = groups(&data, "", sort);
+        assert_eq!(list[0].members[0].pid, 7);
+        assert_eq!(list[0].network, Some(6.));
+        assert_eq!(groups(&data, "78", sort)[0].network, Some(4.));
+        data[1].network = None;
+        assert_eq!(groups(&data, "", sort)[0].members[0].pid, 5);
+        assert_eq!(groups(&data, "78", sort)[0].network, None);
+    }
 
     #[test]
     fn history_excludes_prior_use_and_keeps_closed_apps_when_pid_reused() {
@@ -485,7 +533,11 @@ mod tests {
     #[test]
     fn navigation_opens_each_section_and_clears_previous_search() {
         assert_eq!(
-            View::pages(),
+            crate::language::Localization::test()
+                .text()
+                .tabs
+                .each_ref()
+                .map(String::as_str),
             [
                 "Процессы",
                 "Производительность",

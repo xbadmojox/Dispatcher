@@ -18,7 +18,12 @@ impl App {
                 _ => None,
             })
         });
-        let dir = format!("target/ui/{}", ctx.content_rect().width().round());
+        let variant = if self.locale.selected() == "en" {
+            "en"
+        } else {
+            "ru"
+        };
+        let dir = format!("target/ui/{variant}/{}", ctx.content_rect().width().round());
         if let Some(pic) = shot {
             std::fs::create_dir_all(&dir).unwrap();
             image::save_buffer(
@@ -35,7 +40,7 @@ impl App {
                 1..=6 => self.view.open(self.shots.frame),
                 7 => {
                     self.view.open(0);
-                    self.view.query = "несуществующее приложение".into();
+                    self.view.query = "dispecher.no-match".into();
                 }
                 8 => {
                     self.view.query.clear();
@@ -121,6 +126,24 @@ impl App {
                     };
                     self.view.query = pid.unwrap_or(std::process::id()).to_string();
                     self.preview_menu(pos2(ctx.content_rect().right() - 16., 207.), false);
+                    ctx.request_repaint();
+                    return;
+                }
+                24 => {
+                    self.process_menu = None;
+                    self.view.open(6);
+                    Popup::open_id(ctx, Id::new("language-popup"));
+                    ctx.request_repaint();
+                    return;
+                }
+                25 => {
+                    self.view.open(0);
+                    self.view.sort_by(5, true);
+                    ctx.request_repaint();
+                    return;
+                }
+                26 => {
+                    self.error = Some(Problem::Changed(1234));
                     ctx.request_repaint();
                     return;
                 }

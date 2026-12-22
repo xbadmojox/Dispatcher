@@ -5,6 +5,7 @@ mod screenshots;
 mod table;
 
 use crate::{
+    language::{Localization, Problem, Text},
     model::{History, Instance, View},
     monitor::{Monitor, Snapshot},
     windows,
@@ -39,28 +40,11 @@ const FOOTER_H: f32 = 37.;
 const LEFT: Align2 = Align2::LEFT_CENTER;
 const RIGHT: Align2 = Align2::RIGHT_CENTER;
 const CENTER: Align2 = Align2::CENTER_CENTER;
-const RATES: [(&str, u64); 4] = [
-    ("Высокая", 500),
-    ("Обычная", 1000),
-    ("Низкая", 4000),
-    ("Приостановлено", 0),
-];
+const RATES: [u64; 4] = [500, 1000, 4000, 0];
 
 pub fn app_icon() -> IconData {
-    let mut rgba = vec![0; 32 * 32 * 4];
-    for (x, top) in [(1, 17), (12, 10), (23, 3)] {
-        for y in top..30 {
-            for dx in 0..8 {
-                if (dx == 0 || dx == 7) && (y == top || y == 29) {
-                    continue;
-                }
-                let offset = (y * 32 + x + dx) * 4;
-                rgba[offset..offset + 4].copy_from_slice(&ACCENT.to_array());
-            }
-        }
-    }
     IconData {
-        rgba,
+        rgba: crate::icon::pixels(32),
         width: 32,
         height: 32,
     }
@@ -160,10 +144,11 @@ enum Job {
 
 struct Sample {
     snapshot: Snapshot,
-    end_result: Option<Result<(), String>>,
+    end_result: Option<Result<(), Problem>>,
 }
 
 pub struct App {
+    locale: Localization,
     view: View,
     data: Snapshot,
     history: History,
@@ -174,7 +159,7 @@ pub struct App {
     selection: Option<actions::Target>,
     process_menu: Option<Pos2>,
     confirmation: Option<actions::Target>,
-    error: Option<String>,
+    error: Option<Problem>,
     icons: HashMap<PathBuf, Option<TextureHandle>>,
     logo: TextureHandle,
     request: mpsc::SyncSender<Job>,
@@ -187,7 +172,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(ctx: &Context) -> Self {
+    pub fn new(ctx: &Context, locale: Localization) -> Self {
         setup(ctx);
         let icon = app_icon();
         let logo = ctx.load_texture(
@@ -219,6 +204,7 @@ impl App {
             }
         });
         let mut app = Self {
+            locale,
             view: View::default(),
             data: Snapshot::default(),
             history: History::default(),
@@ -281,7 +267,7 @@ impl App {
         while let Ok(sample) = self.receiver.try_recv() {
             self.apply_sample(sample);
         }
-        let interval = Duration::from_millis(RATES[self.rate].1);
+        let interval = Duration::from_millis(RATES[self.rate]);
         if !interval.is_zero() && !self.pending {
             if self.last.elapsed() >= interval {
                 self.refresh();
@@ -294,6 +280,7 @@ impl App {
         }
     }
     fn title(&mut self, ui: &mut Ui, w: f32) {
+        let t = self.locale.text();
         let maxed = ui.input(|i| i.viewport().maximized.unwrap_or(false));
         let drag = ui.interact(
             rect(5., 4., w - 145., TITLE_H - 4.),
@@ -315,17 +302,21 @@ impl App {
         );
         bold(ui, pos2(56., 22.), "Dispecher", 19.);
         for (i, (icon, cmd, hint)) in [
-            ('\u{e921}', ViewportCommand::Minimized(true), "Свернуть"),
+            (
+                '\u{e921}',
+                ViewportCommand::Minimized(true),
+                t.minimize.as_str(),
+            ),
             (
                 if maxed { '\u{e923}' } else { '\u{e922}' },
                 ViewportCommand::Maximized(!maxed),
                 if maxed {
-                    "Восстановить"
+                    t.restore.as_str()
                 } else {
-                    "Развернуть"
+                    t.maximize.as_str()
                 },
             ),
-            ('\u{e8bb}', ViewportCommand::Close, "Закрыть"),
+            ('\u{e8bb}', ViewportCommand::Close, t.close.as_str()),
         ]
         .into_iter()
         .enumerate()
@@ -365,9 +356,9 @@ impl App {
             .margin(Vec2::ZERO)
             .hint_text(
                 RichText::new(match self.view.current {
-                    0 | 4 => "Поиск по имени, издателю или PID",
-                    5 => "Введите имя службы или PID",
-                    _ => "Введите имя приложения",
+                    0 | 4 => t.search_process.as_str(),
+                    5 => t.search_service.as_str(),
+                    _ => t.search_app.as_str(),
                 })
                 .color(Color32::from_gray(212)),
             )
@@ -415,7 +406,7 @@ impl App {
         } else {
             16.
         };
-        let pages = View::pages();
+        let pages = &self.locale.text().tabs;
         let widths: Vec<_> = pages
             .iter()
             .enumerate()
@@ -429,11 +420,16 @@ impl App {
             })
             .collect();
         let margin = if w < 1000. { 8. } else { 18. };
-        let room = w - margin * 2. - widths.iter().sum::<f32>() - 18.;
-        let padding = (room / 7.).min(60.);
+        let available = w - margin * 2. - 18.;
+        let room = available - widths.iter().sum::<f32>();
+        let padding = (room / 7.).clamp(8., 60.);
         let mut x = margin;
         for (i, name) in pages.iter().enumerate() {
-            let width = widths[i] + padding;
+            let width = if room < 7. * padding {
+                available / 7.
+            } else {
+                widths[i] + padding
+            };
             if i == 6 {
                 x = w - margin - width;
                 fill(
@@ -472,7 +468,14 @@ impl App {
                 );
             }
             let pos = r.center() + vec2(if i == 6 { 13. } else { 0. }, -1.);
-            if active {
+            if widths[i] + padding > width {
+                let mut area = r.shrink2(vec2(padding / 2., 0.));
+                if i == 6 {
+                    area.min.x += 27.;
+                }
+                table::cell_text(ui, area, name, false, color);
+                action.clone().on_hover_text(name);
+            } else if active {
                 strong(ui, pos, CENTER, name, size, color);
             } else {
                 label(ui, pos, CENTER, name, size, color);
@@ -509,7 +512,7 @@ impl App {
             ui,
             launch.rect.left_center() + vec2(35., -1.),
             LEFT,
-            "Новая задача",
+            &self.locale.text().new_task,
             size,
             TEXT,
         );
@@ -524,7 +527,7 @@ impl App {
         }
         let start = (w * 0.32).max(if compact { 326. } else { 373. });
         let width = (w - start) / 4.;
-        for (i, name) in performance::NAMES.iter().enumerate() {
+        for (i, name) in self.locale.text().metrics.iter().enumerate() {
             let x = start + width * i as f32;
             fill(ui, rect(x, top + 9., 1., TOOLS_H - 18.), 0, DIVIDER);
             let span = if compact { 10. } else { 15. };
@@ -552,11 +555,11 @@ impl App {
         }
         fill(ui, rect(0., top + TOOLS_H - 1., w, 1.), 0, DIVIDER);
         if launch.clicked()
-            && let Some(file) = windows::choose_program()
+            && let Some(file) = windows::choose_program(self.locale.text())
         {
             match std::process::Command::new(file).spawn() {
                 Ok(_) => self.refresh(),
-                Err(e) => self.error = Some(format!("Не удалось запустить приложение. {e}")),
+                Err(e) => self.error = Some(Problem::Launch(e.raw_os_error())),
             }
         }
     }
@@ -564,12 +567,8 @@ impl App {
         let y = h - FOOTER_H / 2.;
         fill(ui, rect(0., h - FOOTER_H, w, FOOTER_H), 0, FRAME);
         fill(ui, rect(0., h - FOOTER_H, w, 1.), 0, DIVIDER);
-        let status = [
-            "Обновление каждые 0,5 с",
-            "Обновление каждую секунду",
-            "Обновление каждые 4 с",
-            "Обновление приостановлено",
-        ][self.rate];
+        let t = self.locale.text();
+        let status = &t.refresh_status[self.rate];
         let menu = button(ui, "more", rect(8., y - 14., 244., 28.));
         ui.painter().circle_filled(
             pos2(23., y),
@@ -578,10 +577,7 @@ impl App {
         );
         label(ui, pos2(38., y - 1.), LEFT, status, 13., SUB);
         glyph(ui, pos2(237., y), '\u{e70e}', 10., SUB);
-        if menu
-            .on_hover_text("Обновить или изменить параметры")
-            .clicked()
-        {
+        if menu.on_hover_text(t.refresh_hint.as_str()).clicked() {
             self.more = !self.more;
         }
         if self.view.current == 0 {
@@ -600,7 +596,7 @@ impl App {
                 ui,
                 pos2(w - 148., y - 1.),
                 LEFT,
-                "Только Windows",
+                &t.only_windows,
                 13.,
                 if self.view.windows_only { ACCENT } else { TEXT },
             );
@@ -684,9 +680,14 @@ impl App {
                 let area = rect(0., top, w, h - top - FOOTER_H);
                 match self.view.current {
                     6 => self.settings(ui, area),
-                    _ if self.data.processes.is_empty() => {
-                        label(ui, area.center(), CENTER, "Получение данных…", 14., SUB)
-                    }
+                    _ if self.data.processes.is_empty() => label(
+                        ui,
+                        area.center(),
+                        CENTER,
+                        &self.locale.text().loading,
+                        14.,
+                        SUB,
+                    ),
                     1 => self.performance(ui, area),
                     _ => self.table(ui, area),
                 }
@@ -703,14 +704,20 @@ impl App {
                     Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_width(194.);
                         if ui
-                            .add_sized([194., 32.], Button::new("Обновить сейчас     F5"))
+                            .add_sized(
+                                [194., 32.],
+                                Button::new(format!("{}     F5", self.locale.text().refresh)),
+                            )
                             .clicked()
                         {
                             self.refresh();
                             self.more = false;
                         }
                         if ui
-                            .add_sized([194., 32.], Button::new("Параметры"))
+                            .add_sized(
+                                [194., 32.],
+                                Button::new(self.locale.text().tabs[6].as_str()),
+                            )
                             .clicked()
                         {
                             self.view.open(6);
@@ -729,13 +736,21 @@ impl App {
                 self.more = false;
             }
         }
-        if let Some(message) = self.error.clone() {
+        if let Some(problem) = self.error {
+            let message = self.locale.text().problem(problem);
             Window::new("Dispecher")
+                .anchor(CENTER, Vec2::ZERO)
+                .frame(
+                    Frame::window(&ctx.style())
+                        .fill(FRAME)
+                        .inner_margin(16)
+                        .stroke(Stroke::new(1_f32, DIVIDER)),
+                )
                 .collapsible(false)
                 .resizable(false)
                 .show(ctx, |ui| {
                     ui.label(message);
-                    if ui.button("Закрыть").clicked() {
+                    if ui.button(self.locale.text().close.as_str()).clicked() {
                         self.error = None;
                     }
                 });

@@ -22,7 +22,6 @@ impl Target {
     }
 }
 const DANGER: Color32 = Color32::from_rgb(255, 143, 138);
-const DISABLED: &str = "Процесс защищён или Windows не позволила проверить его. Для группы должны быть доступны все процессы.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
@@ -45,12 +44,13 @@ impl App {
                 self.open_confirmation();
             }
         } else {
+            let t = self.locale.text();
             let reason = if self.ending {
-                "Ожидание завершения процессов"
+                t.end_wait.as_str()
             } else if self.selection.is_some() {
-                DISABLED
+                t.end_unavailable.as_str()
             } else {
-                "Выберите процесс в таблице"
+                t.select_process.as_str()
             };
             ui.interact(r, Id::new("stop"), Sense::hover())
                 .on_hover_text(reason);
@@ -65,10 +65,11 @@ impl App {
             },
         );
         glyph(ui, r.left_center() + vec2(19., 0.), '\u{e733}', 15., color);
+        let t = self.locale.text();
         let text = if self.ending {
-            "Завершение…"
+            t.ending.as_str()
         } else {
-            "Завершить задачу"
+            t.end_task.as_str()
         };
         label(
             ui,
@@ -106,19 +107,8 @@ impl App {
             self.open_confirmation();
         }
         if let (Some(anchor), Some(target)) = (self.process_menu, &self.selection) {
-            let expanded = self.view.expanded.contains(&self.view.selected);
             let lead = target.instances[0];
-            let services =
-                self.view.current == 4 && self.data.services.iter().any(|s| s.pid == lead.pid);
-            let (action, close) = menu(
-                ctx,
-                anchor,
-                target,
-                self.view.current == 0,
-                services,
-                expanded,
-                self.ending,
-            );
+            let (action, close) = menu(ctx, anchor, target, self);
             if close || action.is_some() {
                 self.process_menu = None;
                 ctx.request_repaint();
@@ -148,7 +138,7 @@ impl App {
             }
         }
         if let Some(target) = &self.confirmation
-            && let Some(confirmed) = confirm(ctx, target)
+            && let Some(confirmed) = confirm(ctx, target, self.locale.text())
         {
             if confirmed {
                 let job = Job::End(target.instances.clone());
@@ -156,7 +146,7 @@ impl App {
                     self.pending = true;
                     self.ending = true;
                 } else {
-                    self.error = Some("Не удалось передать запрос на завершение.".into());
+                    self.error = Some(Problem::Send);
                 }
                 self.view.selected.clear();
                 self.selection = None;
@@ -167,21 +157,23 @@ impl App {
     }
 }
 
-fn menu(
-    ctx: &Context,
-    anchor: Pos2,
-    target: &Target,
-    processes: bool,
-    services: bool,
-    expanded: bool,
-    ending: bool,
-) -> (Option<Action>, bool) {
+fn menu(ctx: &Context, anchor: Pos2, target: &Target, app: &App) -> (Option<Action>, bool) {
+    let t = app.locale.text();
+    let expanded = app.view.expanded.contains(&app.view.selected);
+    let processes = app.view.current == 0;
+    let services = app.view.current == 4
+        && app
+            .data
+            .services
+            .iter()
+            .any(|s| s.pid == target.instances[0].pid);
+    let ending = app.ending;
     let mut items = vec![];
     if target.instances.len() > 1 {
         let (icon, name) = if expanded {
-            ('\u{e70e}', "Свернуть")
+            ('\u{e70e}', t.collapse.as_str())
         } else {
-            ('\u{e70d}', "Развернуть")
+            ('\u{e70d}', t.expand.as_str())
         };
         items.push((Action::Toggle, "toggle-group", icon, name, None));
     }
@@ -190,23 +182,23 @@ fn menu(
             Action::Switch,
             "switch",
             '\u{e8a7}',
-            "Переключиться на",
+            t.switch_to.as_str(),
             None,
         ));
     }
     let unavailable = if ending {
-        Some("Уже выполняется завершение")
+        Some(t.end_pending.as_str())
     } else {
-        (!target.can_end).then_some(DISABLED)
+        (!target.can_end).then_some(t.end_unavailable.as_str())
     };
     items.push((
         Action::End,
         "menu-end",
         '\u{e733}',
         if processes {
-            "Завершить задачу"
+            t.end_task.as_str()
         } else {
-            "Завершить процесс"
+            t.end_process.as_str()
         },
         unavailable,
     ));
@@ -215,7 +207,7 @@ fn menu(
             Action::Details,
             "details",
             '\u{e8fd}',
-            "Перейти к сведениям",
+            t.go_details.as_str(),
             None,
         ));
     } else if services {
@@ -223,24 +215,30 @@ fn menu(
             Action::Services,
             "services",
             '\u{e713}',
-            "Перейти к службам",
+            t.go_services.as_str(),
             None,
         ));
     }
-    items.push((Action::Copy, "copy-pid", '\u{e8c8}', "Копировать PID", None));
-    let missing = (!target.path.is_absolute()).then_some("Путь к файлу недоступен");
+    items.push((
+        Action::Copy,
+        "copy-pid",
+        '\u{e8c8}',
+        t.copy_pid.as_str(),
+        None,
+    ));
+    let missing = (!target.path.is_absolute()).then_some(t.no_path.as_str());
     items.push((
         Action::Folder,
         "folder",
         '\u{e838}',
-        "Открыть расположение файла",
+        t.open_location.as_str(),
         missing,
     ));
     items.push((
         Action::Properties,
         "properties",
         '\u{e90f}',
-        "Свойства",
+        t.properties.as_str(),
         missing,
     ));
 
@@ -317,18 +315,12 @@ fn menu(
     (response.inner, close)
 }
 
-fn confirm(ctx: &Context, target: &Target) -> Option<bool> {
+fn confirm(ctx: &Context, target: &Target, t: &Text) -> Option<bool> {
     let count = target.instances.len();
     let title = if count == 1 {
-        "Завершить процесс?".into()
+        t.end_one.clone()
     } else {
-        let word = match (count % 100, count % 10) {
-            (11..=14, _) => "процессов",
-            (_, 1) => "процесс",
-            (_, 2..=4) => "процесса",
-            _ => "процессов",
-        };
-        format!("Завершить {count} {word}?")
+        t.end_group.replace("{count}", &count.to_string())
     };
     let frame = Frame::popup(&ctx.style())
         .fill(FRAME)
@@ -373,13 +365,7 @@ fn confirm(ctx: &Context, target: &Target) -> Option<bool> {
                     );
                 });
             ui.add_space(16.);
-            ui.label(
-                RichText::new(
-                    "Принудительное завершение может привести к потере несохранённых данных.",
-                )
-                .size(15.)
-                .color(TEXT),
-            );
+            ui.label(RichText::new(t.warning.as_str()).size(15.).color(TEXT));
             ui.add_space(22.);
             let (_, row) = ui.allocate_space(vec2(408., 36.));
             let cancel = button(ui, "cancel-end", rect(row.left(), row.top(), 195., 36.));
@@ -391,7 +377,14 @@ fn confirm(ctx: &Context, target: &Target) -> Option<bool> {
                 cancel.rect,
                 if cancel.has_focus() { ACCENT } else { DIVIDER },
             );
-            label(ui, cancel.rect.center(), CENTER, "Отмена", 15., TEXT);
+            label(
+                ui,
+                cancel.rect.center(),
+                CENTER,
+                t.cancel.as_str(),
+                15.,
+                TEXT,
+            );
             let end = button(
                 ui,
                 "confirm-end",
@@ -410,7 +403,14 @@ fn confirm(ctx: &Context, target: &Target) -> Option<bool> {
             if end.has_focus() {
                 stroke_box(ui, end.rect.expand(2.), TEXT);
             }
-            strong(ui, end.rect.center(), CENTER, "Завершить", 15., SURFACE);
+            strong(
+                ui,
+                end.rect.center(),
+                CENTER,
+                t.confirm.as_str(),
+                15.,
+                SURFACE,
+            );
             (cancel.clicked(), end.clicked())
         });
     if modal.should_close() || modal.inner.0 {
@@ -431,9 +431,22 @@ mod tests {
     }
 
     impl Screen {
+        fn labels(&mut self) -> Vec<String> {
+            self.frame(vec![])
+                .shapes
+                .into_iter()
+                .filter_map(|s| {
+                    if let Shape::Text(t) = s.shape {
+                        Some(t.galley.text().to_owned())
+                    } else {
+                        None
+                    }
+                })
+                .collect()
+        }
         fn new() -> Self {
             let ctx = Context::default();
-            let mut app = App::new(&ctx);
+            let mut app = App::new(&ctx, Localization::test());
             app.rate = 3;
             Self { ctx, app }
         }
@@ -488,6 +501,99 @@ mod tests {
             assert!(
                 self.app.process_menu.is_some(),
                 "right click opens the process menu"
+            );
+        }
+    }
+
+    #[test]
+    fn language_dropdown_switches_in_place_and_escape_preserves_the_choice() {
+        let mut screen = Screen::new();
+        let dir = std::env::temp_dir().join(format!("dispecher-choice-{}", std::process::id()));
+        let file = dir.join("language.txt");
+        screen.app.locale = Localization::load(
+            std::path::Path::new("localization.json"),
+            Some(file.clone()),
+        )
+        .unwrap();
+        screen.app.view.open(6);
+        assert!(screen.labels().contains(&"Параметры".to_string()));
+        screen.press("language");
+        let en = screen.app.locale.test_index("en");
+        let english = screen
+            .ctx
+            .read_response(Id::new(("choose-language", en)))
+            .unwrap();
+        screen.click(english.rect.center(), PointerButton::Primary);
+        let labels = screen.labels();
+        for expected in ["Settings", "Processes", "Always on top", "Updates paused"] {
+            assert!(
+                labels.iter().any(|s| s == expected),
+                "{expected} in {labels:?}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "en");
+        screen.press("language");
+        screen.frame(vec![Event::Key {
+            key: Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        screen.frame(vec![]);
+        assert!(!Popup::is_any_open(&screen.ctx));
+        assert_eq!(screen.app.locale.selected(), "en");
+        screen.press("language");
+        let ru = screen.app.locale.test_index("ru");
+        let russian = screen
+            .ctx
+            .read_response(Id::new(("choose-language", ru)))
+            .unwrap();
+        screen.click(russian.rect.center(), PointerButton::Primary);
+        assert!(screen.labels().contains(&"Параметры".to_string()));
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn late_windows_error_uses_the_display_language_and_preserves_pid() {
+        let mut screen = Screen::new();
+        screen.app.locale.current = screen.app.locale.test_index("en");
+        screen.app.apply_sample(Sample {
+            snapshot: Snapshot::default(),
+            end_result: Some(windows::terminate(&[Instance { pid: 0, started: 0 }])),
+        });
+        for _ in 0..3 {
+            screen.frame(vec![]);
+        }
+        let text = screen.labels().join(" ");
+        assert!(
+            text.contains("Could not open the process with PID 0."),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn english_menu_and_confirmation_display_the_selected_members() {
+        let mut screen = Screen::new();
+        screen.app.locale.current = screen.app.locale.test_index("en");
+        screen.app.data.processes = [913, 914]
+            .map(|pid| Process {
+                pid,
+                exe: "test.exe".into(),
+                name: "Test".into(),
+                can_end: true,
+                ..Default::default()
+            })
+            .into();
+        screen.right_click_first();
+        assert!(screen.labels().contains(&"Go to details".to_string()));
+        screen.press("menu-end");
+        let labels = screen.labels();
+        for expected in ["End 2 processes?", "Cancel", "PID  913, 914"] {
+            assert!(
+                labels.iter().any(|s| s == expected),
+                "{expected} in {labels:?}"
             );
         }
     }
@@ -593,13 +699,13 @@ mod tests {
             pid: 900,
             name: "Agent822".into(),
             display: "Unrelated".into(),
-            state: "Выполняется",
+            state: crate::monitor::ServiceState::Running,
         });
         screen.app.data.services.push(crate::monitor::Service {
             pid: 822,
             name: "Svc".into(),
             display: "Example".into(),
-            state: "Выполняется",
+            state: crate::monitor::ServiceState::Running,
         });
         screen.right_click_first();
         screen.press("menu-end");

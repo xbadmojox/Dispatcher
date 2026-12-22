@@ -1,5 +1,6 @@
+use crate::language::{Problem, Text};
 use crate::model::Instance;
-use crate::monitor::Service;
+use crate::monitor::{Service, ServiceState};
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -53,6 +54,28 @@ fn end_allowed(pid: u32, critical: Option<bool>) -> bool {
 }
 
 impl ProcessHandle {
+    fn network_bytes(&self) -> Option<u64> {
+        use windows_sys::Wdk::System::Threading::NtQueryInformationProcess;
+        // ProcessEnergyValues on Windows 11. The base PROCESS_ENERGY_VALUES
+        // starts with 4 × 2 cycle counters, then three energy values and
+        // NetworkTxRxBytes. Allow room for the extended structure as well.
+        const PROCESS_ENERGY_VALUES: i32 = 76;
+        const NETWORK: usize = 4 * 2 + 3;
+        let mut values = [0u64; 64];
+        let mut used = 0;
+        let status = unsafe {
+            NtQueryInformationProcess(
+                self.0.as_raw_handle(),
+                PROCESS_ENERGY_VALUES,
+                values.as_mut_ptr().cast(),
+                size_of_val(&values) as u32,
+                &mut used,
+            )
+        };
+        (status == 0 && used as usize >= (NETWORK + 1) * size_of::<u64>())
+            .then_some(values[NETWORK])
+    }
+
     fn open(pid: u32, extra: PROCESS_ACCESS_RIGHTS) -> std::io::Result<Self> {
         // OpenProcess returns a new, owned handle or NULL on failure.
         unsafe {
@@ -93,6 +116,7 @@ impl ProcessHandle {
 
 #[derive(Default)]
 pub struct ProcessInfo {
+    pub network_bytes: Option<u64>,
     pub started: u64,
     pub can_end: bool,
     pub efficient: bool,
@@ -126,25 +150,28 @@ pub fn process_info(pid: u32, path: &mut std::path::PathBuf) -> ProcessInfo {
         );
         ProcessInfo {
             started,
+            network_bytes: if started != 0 {
+                process.network_bytes()
+            } else {
+                None
+            },
             can_end: known_path && started != 0 && process.safe_to_end(pid),
             efficient: ok != 0 && state.StateMask & PROCESS_POWER_THROTTLING_EXECUTION_SPEED != 0,
         }
     }
 }
 
-pub fn terminate(targets: &[Instance]) -> Result<(), String> {
+pub fn terminate(targets: &[Instance]) -> Result<(), Problem> {
     let mut handles = Vec::with_capacity(targets.len());
     // Pin and validate the entire selection before touching any group member.
     for &Instance { pid, started } in targets {
         let process = ProcessHandle::open(pid, PROCESS_TERMINATE | PROCESS_SYNCHRONIZE)
-            .map_err(|e| format!("Не удалось открыть процесс с PID {pid}. {e}"))?;
+            .map_err(|e| Problem::Open(pid, e.raw_os_error()))?;
         if process.started() != Some(started) || process.exited(0) {
-            return Err(format!(
-                "Процесс с PID {pid} уже завершён или изменился. Обновите список."
-            ));
+            return Err(Problem::Changed(pid));
         }
         if !process.safe_to_end(pid) {
-            return Err(format!("Процесс с PID {pid} защищён от завершения."));
+            return Err(Problem::Protected(pid));
         }
         handles.push((pid, process));
     }
@@ -159,14 +186,7 @@ pub fn terminate(targets: &[Instance]) -> Result<(), String> {
             if process.exited(0) {
                 continue;
             }
-            let note = if index > 0 {
-                " Часть группы могла завершиться."
-            } else {
-                ""
-            };
-            return Err(format!(
-                "Windows не разрешила завершить процесс с PID {pid}.{note}"
-            ));
+            return Err(Problem::Denied(*pid, index > 0));
         }
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
@@ -176,38 +196,36 @@ pub fn terminate(targets: &[Instance]) -> Result<(), String> {
                 .saturating_duration_since(std::time::Instant::now())
                 .as_millis() as u32,
         ) {
-            return Err(format!(
-                "Windows пока не подтвердила завершение процесса с PID {pid}."
-            ));
+            return Err(Problem::Timeout(pid));
         }
     }
     Ok(())
 }
 
-pub fn switch_to(target: Instance) -> Result<(), String> {
-    let unavailable = "Окно процесса больше недоступно.";
+pub fn switch_to(target: Instance) -> Result<(), Problem> {
+    let unavailable = Problem::NoWindow;
     let process = ProcessHandle::open(target.pid, PROCESS_SYNCHRONIZE).map_err(|_| unavailable)?;
     let hwnd = *windows().get(&target.pid).ok_or(unavailable)?;
     let mut pid = 0;
     unsafe {
         GetWindowThreadProcessId(hwnd, &mut pid);
         if pid != target.pid || process.started() != Some(target.started) || process.exited(0) {
-            return Err(unavailable.into());
+            return Err(unavailable);
         }
         if IsIconic(hwnd) != 0 {
             ShowWindowAsync(hwnd, SW_RESTORE);
         }
         if SetForegroundWindow(hwnd) == 0 {
-            return Err("Windows не разрешила вывести окно на передний план.".into());
+            return Err(Problem::Switch);
         }
     }
     Ok(())
 }
 
-pub fn show_file(path: &Path, properties: bool) -> Result<(), String> {
+pub fn show_file(path: &Path, properties: bool) -> Result<(), Problem> {
     use windows_sys::Win32::UI::{Input::KeyboardAndMouse::GetActiveWindow, Shell::*};
     if !path.is_absolute() || !path.is_file() {
-        return Err("Файл процесса больше недоступен.".into());
+        return Err(Problem::NoFile);
     }
     let file = wide(path);
     // Run on the window thread, where winit has initialized OLE.
@@ -222,7 +240,7 @@ pub fn show_file(path: &Path, properties: bool) -> Result<(), String> {
             {
                 return Ok(());
             }
-            return Err("Не удалось открыть свойства файла.".into());
+            return Err(Problem::Properties);
         }
         let item = ILCreateFromPathW(file.as_ptr());
         if !item.is_null() {
@@ -232,7 +250,7 @@ pub fn show_file(path: &Path, properties: bool) -> Result<(), String> {
                 return Ok(());
             }
         }
-        Err("Не удалось открыть расположение файла.".into())
+        Err(Problem::Location)
     }
 }
 
@@ -342,12 +360,12 @@ pub fn services() -> Vec<Service> {
                     display: text(entry.lpDisplayName),
                     pid: status.dwProcessId,
                     state: match status.dwCurrentState {
-                        SERVICE_RUNNING => "Выполняется",
-                        SERVICE_STOPPED => "Остановлена",
-                        SERVICE_PAUSED => "Приостановлена",
-                        SERVICE_START_PENDING => "Запускается",
-                        SERVICE_STOP_PENDING => "Останавливается",
-                        _ => "Переход",
+                        SERVICE_RUNNING => ServiceState::Running,
+                        SERVICE_STOPPED => ServiceState::Stopped,
+                        SERVICE_PAUSED => ServiceState::Paused,
+                        SERVICE_START_PENDING => ServiceState::Starting,
+                        SERVICE_STOP_PENDING => ServiceState::Stopping,
+                        _ => ServiceState::Transition,
                     },
                 });
             }
@@ -469,12 +487,12 @@ fn is_program(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
 }
 
-pub fn choose_program() -> Option<std::path::PathBuf> {
+pub fn choose_program(text: &Text) -> Option<std::path::PathBuf> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut buffer = vec![0u16; 32768];
-    let filter = wide("Приложения (*.exe)\0*.exe\0");
-    let title = wide("Запустить новую задачу");
+    let filter = wide(format!("{}\0*.exe\0", text.file_filter));
+    let title = wide(&text.run_title);
     let mut dialog = OPENFILENAMEW {
         lStructSize: size_of::<OPENFILENAMEW>() as u32,
         hwndOwner: unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow() },
@@ -510,6 +528,22 @@ pub fn test_child() -> std::process::Child {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_shell_shows_three_ascending_mint_bars() {
+        let image = icon(&std::env::current_exe().unwrap()).expect("Windows shell icon");
+        let mint = eframe::egui::Color32::from_rgb(116, 236, 190);
+        let bars = |y| {
+            let row = &image.pixels[y * image.width()..(y + 1) * image.width()];
+            row.split(|&pixel| pixel != mint)
+                .filter(|bar| !bar.is_empty())
+                .count()
+        };
+        assert_eq!(bars(image.height() / 4), 1);
+        assert_eq!(bars(image.height() * 7 / 16), 2);
+        assert_eq!(bars(image.height() * 3 / 4), 3);
+    }
+
     #[test]
     fn critical_or_unknown_status_blocks_even_an_ordinary_pid() {
         let pid = std::process::id() + 1;

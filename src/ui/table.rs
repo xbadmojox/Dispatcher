@@ -4,34 +4,49 @@ use crate::model::{Process, Section, groups};
 use std::path::Path;
 
 const MB: f32 = 1_048_576.;
-pub(super) fn decimal(x: f32) -> String {
-    format!("{x:.1}").replace('.', ",")
-}
-
-fn mb(bytes: u64) -> String {
-    let n = bytes as f32 / MB;
-    if n >= 1000. {
-        let s = decimal(n);
-        let split = s.len() - 5;
-        format!("{} {} МБ", &s[..split], &s[split..])
-    } else {
-        format!("{} МБ", decimal(n))
+fn mb(bytes: u64, t: &Text) -> String {
+    let n = bytes as f64 / f64::from(MB);
+    let s = format!("{n:.1}");
+    let (whole, tenth) = s.split_once('.').unwrap();
+    let mut value = String::new();
+    for (i, digit) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            value.push_str(&t.thousands);
+        }
+        value.push(digit);
     }
+    format!("{value}{}{tenth} {}", t.decimal, t.mb)
 }
 
-fn cpu(n: f32) -> String {
+fn cpu(n: f32, t: &Text) -> String {
     if n < 0.05 {
         "0%".into()
     } else {
-        format!("{}%", decimal(n))
+        format!("{}%", t.decimal(f64::from(n)))
     }
 }
-fn io(n: f32) -> String {
-    if n < 0.05 * MB {
-        "0 МБ/с".into()
+
+fn io(n: f32, t: &Text) -> String {
+    let rate = if n < 0.05 * MB {
+        "0".into()
     } else {
-        format!("{} МБ/с", decimal(n / MB))
-    }
+        t.decimal(f64::from(n / MB))
+    };
+    format!("{rate} {}", t.mb_second)
+}
+
+fn network(rate: Option<f64>, t: &Text) -> Cell {
+    let Some(value) = rate else {
+        return Cell::text("—");
+    };
+    let label = if value == 0. {
+        "0".into()
+    } else if value < 0.05 {
+        format!("<{}", t.decimal(0.1))
+    } else {
+        t.decimal(value)
+    };
+    Cell::value(format!("{label} {}", t.mbps), value)
 }
 
 struct Cell {
@@ -72,12 +87,19 @@ struct Row {
     efficient: bool,
 }
 
-fn resources(cpu_pct: f32, memory: u64, rate: f32, physical: u64) -> [Cell; 4] {
+fn resources(
+    cpu_pct: f32,
+    memory: u64,
+    rate: f32,
+    physical: u64,
+    net: Option<f64>,
+    t: &Text,
+) -> [Cell; 4] {
     [
-        Cell::value(cpu(cpu_pct), cpu_pct).heat(cpu_pct / 100.),
-        Cell::value(mb(memory), memory as f64).heat(memory as f32 / physical.max(1) as f32),
-        Cell::value(io(rate), rate),
-        Cell::text("—"),
+        Cell::value(cpu(cpu_pct, t), cpu_pct).heat(cpu_pct / 100.),
+        Cell::value(mb(memory, t), memory as f64).heat(memory as f32 / physical.max(1) as f32),
+        Cell::value(io(rate, t), rate),
+        network(net, t),
     ]
 }
 
@@ -101,13 +123,13 @@ fn process_row(p: &Process, name: String, nested: bool) -> Row {
     }
 }
 
-fn process_rows(data: &Snapshot, view: &View) -> Vec<Row> {
+fn process_rows(data: &Snapshot, view: &View, t: &Text) -> Vec<Row> {
     let groups = groups(&data.processes, &view.query, view.sort);
     let mut list = vec![];
     for (section, title) in [
-        (Section::Apps, "Приложения"),
-        (Section::Background, "Фоновые процессы"),
-        (Section::Windows, "Процессы Windows"),
+        (Section::Apps, &t.apps),
+        (Section::Background, &t.background),
+        (Section::Windows, &t.windows),
     ] {
         if view.windows_only && section != Section::Windows {
             continue;
@@ -127,12 +149,7 @@ fn process_rows(data: &Snapshot, view: &View) -> Vec<Row> {
         for g in relevant {
             let p = g.members[0];
             let many = g.members.len() > 1;
-            let name = if many {
-                format!("{} ({})", p.name, g.members.len())
-            } else {
-                p.name.clone()
-            };
-            let mut row = process_row(p, name, false);
+            let mut row = process_row(p, p.name.clone(), false);
             if let Some(target) = &mut row.target {
                 for member in &g.members[1..] {
                     target.instances.push(member.instance());
@@ -142,7 +159,7 @@ fn process_rows(data: &Snapshot, view: &View) -> Vec<Row> {
             row.expandable = many;
             row.key = format!("{}:{}", p.exe, p.path.display());
             row.cells
-                .extend(resources(g.cpu, g.memory, g.io, data.memory));
+                .extend(resources(g.cpu, g.memory, g.io, data.memory, g.network, t));
             row.efficient = g.members.iter().any(|m| m.efficient);
             let expanded = many && view.expanded.contains(&row.key);
             list.push(row);
@@ -150,8 +167,14 @@ fn process_rows(data: &Snapshot, view: &View) -> Vec<Row> {
                 for child in &g.members {
                     let mut row =
                         process_row(child, format!("{} · PID {}", child.exe, child.pid), true);
-                    row.cells
-                        .extend(resources(child.cpu, child.memory, child.io, data.memory));
+                    row.cells.extend(resources(
+                        child.cpu,
+                        child.memory,
+                        child.io,
+                        data.memory,
+                        child.network,
+                        t,
+                    ));
                     list.push(row);
                 }
             }
@@ -162,10 +185,11 @@ fn process_rows(data: &Snapshot, view: &View) -> Vec<Row> {
 
 fn rows(app: &App) -> Vec<Row> {
     let (data, v) = (&app.data, &app.view);
+    let t = app.locale.text();
     let q = v.query.trim().to_lowercase();
     let matches = |s: &str| s.to_lowercase().contains(&q);
     let mut rows: Vec<Row> = match v.current {
-        0 => return process_rows(data, v),
+        0 => return process_rows(data, v, t),
         2 => app
             .history
             .totals
@@ -181,8 +205,8 @@ fn rows(app: &App) -> Vec<Row> {
                             format!("{:02}:{:02}:{:02}", sec / 3600, sec / 60 % 60, sec % 60),
                             t.cpu_ms as f64,
                         ),
-                        Cell::value(mb(t.read), t.read as f64),
-                        Cell::value(mb(t.written), t.written as f64),
+                        Cell::value(mb(t.read, app.locale.text()), t.read as f64),
+                        Cell::value(mb(t.written, app.locale.text()), t.written as f64),
                     ],
                     ..Default::default()
                 }
@@ -191,11 +215,23 @@ fn rows(app: &App) -> Vec<Row> {
         3 => data
             .startup
             .iter()
-            .filter(|e| matches(&e[0]))
-            .map(|e| Row {
-                key: e.join("|"),
-                cells: e.iter().map(Cell::text).collect(),
-                ..Default::default()
+            .filter(|e| matches(&e.name))
+            .map(|e| {
+                let scope = if e.personal { &t.personal } else { &t.shared };
+                let source = if e.source == "StartupFolder" {
+                    &t.folder
+                } else {
+                    e.source
+                };
+                Row {
+                    key: format!("{}|{}|{}", e.name, e.personal, e.source),
+                    cells: vec![
+                        Cell::text(&e.name),
+                        Cell::text(format!("{scope} · {source}")),
+                        Cell::text(t.startup_status(e.enabled)),
+                    ],
+                    ..Default::default()
+                }
             })
             .collect(),
         4 => data
@@ -210,8 +246,8 @@ fn rows(app: &App) -> Vec<Row> {
                 row.cells = vec![
                     Cell::text(&p.exe),
                     Cell::value(p.pid.to_string(), p.pid),
-                    Cell::value(cpu(p.cpu), p.cpu),
-                    Cell::value(mb(p.memory), p.memory as f64),
+                    Cell::value(cpu(p.cpu, t), p.cpu),
+                    Cell::value(mb(p.memory, t), p.memory as f64),
                     Cell::text(p.publisher()),
                 ];
                 row
@@ -239,7 +275,7 @@ fn rows(app: &App) -> Vec<Row> {
                         s.pid,
                     ),
                     Cell::text(&s.display),
-                    Cell::text(s.state),
+                    Cell::text(t.service_status(&s.state)),
                 ],
                 ..Default::default()
             })
@@ -258,45 +294,45 @@ fn rows(app: &App) -> Vec<Row> {
 }
 
 struct Column {
-    title: &'static str,
+    title: String,
     area: Rect,
     numeric: bool,
 }
 
-fn columns(page: usize, area: Rect) -> Vec<Column> {
+fn columns(page: usize, area: Rect, t: &Text) -> Vec<Column> {
     let width = area.width() - 8.;
     let defs: &[(&str, f32, bool)] = match page {
         0 => &[
-            ("Имя", width * 0.302, false),
-            ("Состояние", width * 0.115, false),
-            ("ЦП", width * 0.161, true),
-            ("Память", width * 0.189, true),
-            ("Диск", width * 0.117, true),
-            ("Сеть", width * 0.116, true),
+            (&t.name, width * 0.302, false),
+            (&t.status, width * 0.115, false),
+            (&t.metrics[0], width * 0.161, true),
+            (&t.metrics[1], width * 0.189, true),
+            (&t.metrics[2], width * 0.117, true),
+            (&t.metrics[3], width * 0.116, true),
         ],
         2 => &[
-            ("Имя", width * 0.40, false),
-            ("Время ЦП", width * 0.2, true),
-            ("Чтение", width * 0.2, true),
-            ("Запись", width * 0.2, true),
+            (&t.name, width * 0.40, false),
+            (&t.cpu_time, width * 0.2, true),
+            (&t.read, width * 0.2, true),
+            (&t.written, width * 0.2, true),
         ],
         3 => &[
-            ("Имя", width * 0.49, false),
-            ("Источник", width * 0.29, false),
-            ("Состояние", width * 0.22, false),
+            (&t.name, width * 0.49, false),
+            (&t.source, width * 0.29, false),
+            (&t.status, width * 0.22, false),
         ],
         4 => &[
-            ("Имя", width * 0.345, false),
+            (&t.name, width * 0.345, false),
             ("PID", width * 0.11, true),
-            ("ЦП", width * 0.11, true),
-            ("Память", width * 0.16, true),
-            ("Издатель", width * 0.275, false),
+            (&t.metrics[0], width * 0.11, true),
+            (&t.metrics[1], width * 0.16, true),
+            (&t.publisher, width * 0.275, false),
         ],
         _ => &[
-            ("Имя", width * 0.29, false),
+            (&t.name, width * 0.29, false),
             ("PID", width * 0.10, true),
-            ("Описание", width * 0.425, false),
-            ("Состояние", width * 0.185, false),
+            (&t.description, width * 0.425, false),
+            (&t.status, width * 0.185, false),
         ],
     };
     let mut x = area.left();
@@ -306,7 +342,7 @@ fn columns(page: usize, area: Rect) -> Vec<Column> {
             let r = rect(x, top, width, 36.);
             x += width;
             Column {
-                title,
+                title: title.to_owned(),
                 area: r,
                 numeric,
             }
@@ -314,9 +350,10 @@ fn columns(page: usize, area: Rect) -> Vec<Column> {
         .collect()
 }
 
-fn cell_text(ui: &Ui, r: Rect, s: &str, right: bool, color: Color32) -> bool {
+pub(super) fn cell_text(ui: &Ui, r: Rect, s: &str, right: bool, color: Color32) -> bool {
+    let size = if right && r.width() < 90. { 13. } else { 14. };
     let mut job =
-        egui::text::LayoutJob::simple_singleline(s.to_owned(), FontId::proportional(14.), color);
+        egui::text::LayoutJob::simple_singleline(s.to_owned(), FontId::proportional(size), color);
     job.wrap.max_width = r.width();
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
@@ -354,7 +391,7 @@ impl App {
                 ui,
                 area.min + vec2(17., 16.),
                 LEFT,
-                "Использование ресурсов с момента запуска Диспетчера задач",
+                &self.locale.text().history,
                 13.,
                 SUB,
             );
@@ -369,7 +406,7 @@ impl App {
         fill(ui, rect(area.left(), bottom, area.width(), 1.), 0, DIVIDER);
         for (i, col) in cols.iter().enumerate() {
             let r = col.area;
-            if page != 0 || !matches!(i, 1 | 5) {
+            if page != 0 || i != 1 {
                 let action = button(ui, ("header", page, i), r.shrink(1.));
                 if action.clicked() {
                     self.view.sort_by(i, col.numeric);
@@ -380,7 +417,7 @@ impl App {
             let name = ui.painter().text(
                 pos2(x, r.center().y - 1.),
                 LEFT,
-                col.title,
+                &col.title,
                 FontId::new(14., FontFamily::Name("Bold".into())),
                 if active { TEXT } else { SUB },
             );
@@ -502,7 +539,12 @@ impl App {
         let pointer = ui.input(|i| i.pointer.hover_pos());
         for (i, (cell, col)) in row.cells.iter().zip(cols).enumerate() {
             let area = rect(col.area.left(), r.top(), col.area.width(), r.height());
-            let mut bounds = area.shrink2(vec2(13., 0.));
+            let inset = if col.numeric && area.width() < 120. {
+                6.
+            } else {
+                13.
+            };
+            let mut bounds = area.shrink2(vec2(inset, 0.));
             if i > 0 {
                 fill(
                     ui,
@@ -535,11 +577,14 @@ impl App {
                 }
                 if pointer.is_some_and(|p| area.contains(p)) {
                     if i == 5 {
-                        tip = "Сетевой трафик доступен только для системы в целом".into();
+                        tip = if cell.number.is_some() {
+                            self.locale.text().network_hint.clone()
+                        } else {
+                            self.locale.text().no_network.clone()
+                        };
                     }
                     if i == 4 {
-                        tip = "Скорость чтения и записи процесса, включая недисковый ввод-вывод"
-                            .into();
+                        tip = self.locale.text().disk_hint.clone();
                     }
                 }
             }
@@ -566,6 +611,19 @@ impl App {
                     offset += 30.;
                 }
                 bounds.min.x = x + offset;
+                if row.expandable
+                    && let Some(target) = &row.target
+                {
+                    // Reserve space for the count even when the name needs an ellipsis.
+                    let font = FontId::proportional(14.);
+                    let suffix = format!(" ({})", target.instances.len());
+                    let count = ui.painter().layout_no_wrap(suffix, font.clone(), TEXT);
+                    bounds.max.x -= count.size().x;
+                    let name = ui.painter().layout_no_wrap(cell.text.clone(), font, TEXT);
+                    let end = bounds.left() + name.size().x.min(bounds.width());
+                    let at = LEFT.anchor_size(pos2(end, cy), count.size());
+                    ui.painter().galley(at.min, count, TEXT);
+                }
             }
             if processes && i == 1 && row.efficient {
                 glyph(
@@ -576,7 +634,7 @@ impl App {
                     Color32::from_rgb(149, 226, 122),
                 );
                 if pointer.is_some_and(|p| area.contains(p)) {
-                    tip = "Режим эффективности".into();
+                    tip = self.locale.text().efficiency.clone();
                 }
             }
             if cell_text(
@@ -600,7 +658,7 @@ impl App {
     }
 
     pub(super) fn table(&mut self, ui: &mut Ui, area: Rect) {
-        let cols = columns(self.view.current, area);
+        let cols = columns(self.view.current, area, self.locale.text());
         self.headers(ui, &cols, area);
         let rows = rows(self);
         if let Some(selected) = &self.selection {
@@ -627,11 +685,11 @@ impl App {
         let width = cols.last().unwrap().area.right() - area.left();
         if rows.is_empty() {
             let msg = if !self.view.query.trim().is_empty() {
-                "Ничего не найдено"
+                &self.locale.text().no_results
             } else if self.view.current == 5 {
-                "Список служб недоступен"
+                &self.locale.text().no_services
             } else {
-                "Нет записей"
+                &self.locale.text().no_entries
             };
             label(&child, child.max_rect().center(), CENTER, msg, 16., SUB);
         } else {
@@ -658,6 +716,43 @@ impl App {
 mod tests {
     use super::*;
     #[test]
+    fn paused_snapshot_uses_current_language_for_network_units_and_statuses() {
+        let mut app = App::new(&Context::default(), Localization::test());
+        app.data.processes = vec![Process {
+            name: "Пример".into(),
+            system: true,
+            network: Some(1.25),
+            memory: 1536 * 1024 * 1024,
+            ..Default::default()
+        }];
+        app.data.services = vec![crate::monitor::Service {
+            name: "Svc".into(),
+            pid: 1,
+            display: "Служба".into(),
+            state: crate::monitor::ServiceState::Running,
+        }];
+        app.data.startup = vec![crate::monitor::Startup {
+            name: "Браузер".into(),
+            personal: true,
+            source: "StartupFolder",
+            enabled: Some(true),
+        }];
+        let table = rows(&app);
+        assert_eq!(table[1].cells[5].text, "1,2 Мбит/с");
+        app.locale.current = app.locale.test_index("en");
+        let table = rows(&app);
+        assert_eq!(table[0].key, "Windows processes (1)");
+        assert_eq!(table[1].cells[0].text, "Пример");
+        assert_eq!(table[1].cells[3].text, "1,536.0 MB");
+        assert_eq!(table[1].cells[5].text, "1.2 Mbps");
+        app.view.open(5);
+        assert_eq!(rows(&app)[0].cells[3].text, "Running");
+        app.view.open(3);
+        let table = rows(&app);
+        assert_eq!(table[0].cells[1].text, "Current user · Folder");
+        assert_eq!(table[0].cells[2].text, "Enabled");
+    }
+    #[test]
     fn actions_use_filtered_group_or_just_the_selected_pid_and_reject_replacements() {
         let process = |pid| Process {
             pid,
@@ -672,24 +767,24 @@ mod tests {
             ..Default::default()
         };
         let mut view = View::default();
-        let rows = process_rows(&data, &view);
+        let rows = process_rows(&data, &view, Localization::test().text());
         assert!(rows[0].target.is_none());
         let group = rows[1].target.as_ref().expect("group actions");
         assert_eq!(group.pids(), "101, 102");
         view.toggle(&rows[1].key);
-        let rows = process_rows(&data, &view);
+        let rows = process_rows(&data, &view, Localization::test().text());
         assert_eq!(rows[3].target.as_ref().unwrap().pids(), "102");
         view.query = "101".into();
-        let filtered = process_rows(&data, &view);
+        let filtered = process_rows(&data, &view, Localization::test().text());
         let one = filtered[1].target.as_ref().unwrap();
         assert_eq!(one.pids(), "101");
         assert!(!one.same_instances(group));
         data.processes[0].started += 1;
-        let replacement = process_rows(&data, &view);
+        let replacement = process_rows(&data, &view, Localization::test().text());
         assert!(!replacement[1].target.as_ref().unwrap().same_instances(one));
         data.processes[1].can_end = false;
         view.query.clear();
-        let rows = process_rows(&data, &view);
+        let rows = process_rows(&data, &view, Localization::test().text());
         assert!(!rows[1].target.as_ref().unwrap().can_end);
         assert!(rows[2].target.as_ref().unwrap().can_end);
     }
@@ -697,7 +792,7 @@ mod tests {
     #[test]
     fn process_columns_fill_window_without_sacrificing_numbers() {
         for width in [850., 960., 1280., 1920.] {
-            let cols = columns(0, rect(0., 0., width, 500.));
+            let cols = columns(0, rect(0., 0., width, 500.), Localization::test().text());
             assert!((width - cols.last().unwrap().area.right()).abs() <= 13.);
             for (col, min) in cols.iter().zip([220., 88., 100., 128., 92., 80.]) {
                 assert!(col.area.width() >= min, "{} in {width}", col.title);
@@ -734,7 +829,7 @@ mod tests {
         };
         let mut view = View::default();
         let labels = |v: &View| {
-            process_rows(&data, v)
+            process_rows(&data, v, Localization::test().text())
                 .into_iter()
                 .map(|r| r.cells.first().map_or(r.key, |c| c.text.clone()))
                 .collect::<Vec<_>>()
@@ -770,7 +865,7 @@ mod tests {
 
     #[test]
     fn resource_bars_are_proportional_to_cpu_and_physical_memory() {
-        let cells = resources(25., 1024, 0., 2048);
+        let cells = resources(25., 1024, 0., 2048, None, Localization::test().text());
         assert_eq!((cells[0].heat, cells[1].heat), (0.25, 0.5));
     }
 }

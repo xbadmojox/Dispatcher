@@ -14,7 +14,7 @@ pub struct Snapshot {
     pub cores: usize,
     pub seconds: f32,
     pub metrics: [f32; 4],
-    pub startup: Vec<[String; 3]>,
+    pub startup: Vec<Startup>,
     pub services: Vec<Service>,
 }
 
@@ -22,7 +22,23 @@ pub struct Service {
     pub name: String,
     pub display: String,
     pub pid: u32,
-    pub state: &'static str,
+    pub state: ServiceState,
+}
+
+pub enum ServiceState {
+    Running,
+    Stopped,
+    Paused,
+    Starting,
+    Stopping,
+    Transition,
+}
+
+pub struct Startup {
+    pub name: String,
+    pub personal: bool,
+    pub source: &'static str,
+    pub enabled: Option<bool>,
 }
 
 pub struct Monitor {
@@ -136,6 +152,8 @@ impl Monitor {
                 cpu: (p.cpu_usage() / cores as f32).clamp(0., 100.),
                 memory: p.memory(),
                 io: 0.,
+                network_bytes: info.network_bytes,
+                network: None,
                 total: Counters {
                     cpu_ms: p.accumulated_cpu_time(),
                     read: disk.total_read_bytes,
@@ -252,30 +270,30 @@ fn is_windows_component(root: &str, p: &Process) -> bool {
             || path.contains(r"\windowsapps\microsoft.sechealthui_"))
 }
 
-fn startup_state(value: Result<winreg::RegValue, std::io::ErrorKind>) -> &'static str {
+fn startup_state(value: Result<winreg::RegValue, std::io::ErrorKind>) -> Option<bool> {
     // Missing override means the Run entry applies. A failed read is inconclusive.
     match value {
-        Err(std::io::ErrorKind::NotFound) => "Включено",
+        Err(std::io::ErrorKind::NotFound) => Some(true),
         Ok(v) if v.vtype == winreg::enums::REG_BINARY && v.bytes.len() == 12 => {
             match v.bytes[..4] {
-                [3 | 7, 0, 0, 0] => "Отключено",
-                [2 | 6, 0, 0, 0] => "Включено",
-                _ => "—",
+                [3 | 7, 0, 0, 0] => Some(false),
+                [2 | 6, 0, 0, 0] => Some(true),
+                _ => None,
             }
         }
-        _ => "—",
+        _ => None,
     }
 }
 
-fn startup() -> Vec<[String; 3]> {
+fn startup() -> Vec<Startup> {
     use winreg::{
         RegKey,
         enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
     };
     let mut result = vec![];
-    for (root, dir, scope) in [
-        (HKEY_CURRENT_USER, "APPDATA", "Личная"),
-        (HKEY_LOCAL_MACHINE, "PROGRAMDATA", "Общая"),
+    for (root, dir, personal) in [
+        (HKEY_CURRENT_USER, "APPDATA", true),
+        (HKEY_LOCAL_MACHINE, "PROGRAMDATA", false),
     ] {
         let root = RegKey::predef(root);
         for (key, approval) in [
@@ -291,18 +309,19 @@ fn startup() -> Vec<[String; 3]> {
                     r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\{approval}"
                 ))
                 .map_err(|error| error.kind());
-            let mut add = |name: String, source: &str| {
+            let mut add = |name: String| {
                 let state = startup_state(
                     approved
                         .as_ref()
                         .map_err(|kind| *kind)
                         .and_then(|k| k.get_raw_value(&name).map_err(|error| error.kind())),
                 );
-                result.push([
-                    name.trim_end_matches(".lnk").to_string(),
-                    format!("{scope} · {source}"),
-                    state.into(),
-                ]);
+                result.push(Startup {
+                    name: name.trim_end_matches(".lnk").to_string(),
+                    personal,
+                    source: approval,
+                    enabled: state,
+                });
             };
             if key.is_empty() {
                 if let Some(folder) = std::env::var_os(dir)
@@ -314,14 +333,14 @@ fn startup() -> Vec<[String; 3]> {
                     for file in files.flatten() {
                         let name = file.file_name().to_string_lossy().to_string();
                         if !name.eq_ignore_ascii_case("desktop.ini") {
-                            add(name, "Папка");
+                            add(name);
                         }
                     }
                 }
             } else if let Ok(run) = root.open_subkey(key) {
                 for (name, _) in run.enum_values().flatten() {
                     if !name.is_empty() {
-                        add(name, approval);
+                        add(name);
                     }
                 }
             }
@@ -432,13 +451,24 @@ mod tests {
             (value(7, REG_BINARY, 12), "Отключено"),
             (value(42, REG_BINARY, 12), "—"),
         ] {
-            assert_eq!(startup_state(input), expected);
+            assert_eq!(
+                crate::language::Localization::test()
+                    .text()
+                    .startup_status(startup_state(input)),
+                expected
+            );
         }
     }
 
     #[test]
     fn windows_snapshot_contains_this_program_memory_and_rpc_service() {
         let data = Monitor::default().read();
+        assert!(
+            data.processes
+                .iter()
+                .any(|p| p.pid == std::process::id() && p.network_bytes.is_some()),
+            "Windows network counter for current process"
+        );
         assert!(
             data.processes
                 .iter()

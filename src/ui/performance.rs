@@ -1,7 +1,4 @@
-use super::table::decimal;
 use super::*;
-
-pub(super) const NAMES: [&str; 4] = ["ЦП", "Память", "Диск", "Сеть"];
 
 pub(super) fn spark(ui: &Ui, r: Rect, index: usize, history: &History) {
     let values: Vec<_> = history
@@ -96,20 +93,22 @@ fn graph(ui: &Ui, r: Rect, index: usize, history: &History, large: bool) -> f32 
 impl App {
     pub(super) fn metric(&self, i: usize) -> String {
         let v = self.data.metrics[i];
+        let t = self.locale.text();
         if !v.is_finite() || self.data.processes.is_empty() {
             "—".into()
         } else if i == 3 {
-            format!("{} Мбит/с", decimal(v))
+            format!("{} {}", t.decimal(f64::from(v)), t.mbps)
         } else {
             format!("{v:.0}%")
         }
     }
 
     pub(super) fn performance(&mut self, ui: &Ui, area: Rect) {
+        let t = self.locale.text();
         let start = area.left() + 14.;
         let top = area.top() + 18.;
         let width = 213.;
-        for (i, name) in NAMES.iter().enumerate() {
+        for (i, name) in t.metrics.iter().enumerate() {
             let r = rect(start, top + 74. * i as f32, width, 70.);
             if button(ui, ("metric", i), r).clicked() {
                 self.resource = i;
@@ -131,28 +130,27 @@ impl App {
         let x = start + width + 28.;
         let right = area.right() - 28.;
         let big = rect(x, top + 80., right - x, area.height() - 222.);
-        bold(ui, pos2(x, top + 18.), NAMES[i], 29.);
+        bold(ui, pos2(x, top + 18.), &t.metrics[i], 29.);
         let subtitle = match i {
             0 => self.data.cpu_name.clone(),
-            1 => format!("{} ГБ", decimal(self.data.memory as f32 / 1073741824.)),
-            2 => "Все физические диски".into(),
-            _ => "Все сетевые интерфейсы".into(),
+            1 => format!(
+                "{} {}",
+                t.decimal(self.data.memory as f64 / 1073741824.),
+                t.gb
+            ),
+            2 => t.all_disks.clone(),
+            _ => t.all_interfaces.clone(),
         };
         label(ui, pos2(x, top + 44.), LEFT, subtitle, 14., TEXT);
         let max = graph(ui, big, i, &self.history, true);
-        let what = [
-            "Загрузка",
-            "Использование памяти",
-            "Активное время",
-            "Отправка и получение",
-        ][i];
+        let what = &t.chart_labels[i];
         label(ui, pos2(x, big.top() - 12.), LEFT, what, 12., SUB);
         label(
             ui,
             pos2(right, big.top() - 12.),
             RIGHT,
             if i == 3 {
-                format!("{max:.0} Мбит/с")
+                format!("{max:.0} {}", t.mbps)
             } else {
                 "100%".into()
             },
@@ -163,7 +161,7 @@ impl App {
             ui,
             pos2(x, big.bottom() + 12.),
             LEFT,
-            "Последние 60 измерений",
+            &t.latest_samples,
             12.,
             SUB,
         );
@@ -178,32 +176,146 @@ impl App {
         );
         let note = match i {
             0 => format!(
-                "Логических процессоров  {}      Процессов  {}",
+                "{}  {}      {}  {}",
+                t.logical_cores,
                 self.data.cores,
+                t.process_count,
                 self.data.processes.len()
             ),
             1 => format!(
-                "Используется  {} ГБ      Доступно  {} ГБ",
-                decimal(self.data.used as f32 / 1073741824.),
-                decimal(self.data.memory.saturating_sub(self.data.used) as f32 / 1073741824.)
+                "{}  {} {}      {}  {} {}",
+                t.in_use,
+                t.decimal(self.data.used as f64 / 1073741824.),
+                t.gb,
+                t.available,
+                t.decimal(self.data.memory.saturating_sub(self.data.used) as f64 / 1073741824.),
+                t.gb
             ),
-            2 => "Средняя активность всех дисков".into(),
-            _ => "Суммарная скорость приёма и передачи".into(),
+            2 => t.disk_note.clone(),
+            _ => t.network_note.clone(),
         };
         label(ui, pos2(x, big.bottom() + 85.), LEFT, note, 14., SUB);
     }
 
-    pub(super) fn settings(&mut self, ui: &Ui, area: Rect) {
+    fn language_menu(&mut self, ui: &mut Ui, row: Rect) {
+        let locale = &self.locale;
+        fill(ui, row, 4, FRAME);
+        label(
+            ui,
+            row.left_center() + vec2(16., 0.),
+            LEFT,
+            &locale.text().language,
+            14.,
+            TEXT,
+        );
+        let id = Id::new("language-popup");
+        let open = Popup::is_id_open(ui.ctx(), id);
+        let field = rect(row.right() - 214., row.top() + 7., 202., 34.);
+        fill(ui, field, 5, SURFACE);
+        let response = button(ui, "language", field);
+        stroke_box(
+            ui,
+            field,
+            if open || response.has_focus() {
+                ACCENT
+            } else {
+                Color32::from_rgb(74, 83, 94)
+            },
+        );
+        let choice = &locale.languages[locale.current];
+        table::cell_text(
+            ui,
+            rect(
+                field.left() + 12.,
+                field.top(),
+                field.width() - 48.,
+                field.height(),
+            ),
+            &choice.name,
+            false,
+            TEXT,
+        );
+        glyph(
+            ui,
+            field.right_center() - vec2(17., 0.),
+            if open { '\u{e70e}' } else { '\u{e70d}' },
+            12.,
+            SUB,
+        );
+        let mut selected = None;
+        Popup::menu(&response)
+            .id(id)
+            .width(field.width())
+            .gap(4.)
+            .frame(
+                Frame::popup(ui.style())
+                    .fill(FRAME)
+                    .inner_margin(5)
+                    .corner_radius(6),
+            )
+            .show(|ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                ScrollArea::vertical().max_height(204.).show(ui, |ui| {
+                    for (i, language) in locale.languages.iter().enumerate() {
+                        let (_, r) = ui.allocate_space(vec2(ui.available_width(), 34.));
+                        let active = locale.current == i;
+                        if active {
+                            fill(ui, r, 4, SELECTED);
+                        }
+                        let item = button(ui, ("choose-language", i), r);
+                        if active {
+                            glyph(
+                                ui,
+                                r.right_center() - vec2(17., 0.),
+                                '\u{e73e}',
+                                13.,
+                                ACCENT,
+                            );
+                        }
+                        let elided = table::cell_text(
+                            ui,
+                            rect(r.left() + 10., r.top(), r.width() - 42., r.height()),
+                            &language.name,
+                            false,
+                            if active { ACCENT } else { TEXT },
+                        );
+                        if item.clicked() {
+                            selected = Some(i);
+                            ui.close();
+                        }
+                        if elided {
+                            item.on_hover_text(&language.name);
+                        }
+                    }
+                });
+            });
+        if let Some(i) = selected
+            && i != self.locale.current
+        {
+            if self.locale.change(i).is_err() {
+                self.error = Some(Problem::Save);
+            }
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::Title(self.locale.text().title.clone()));
+            ui.ctx().request_repaint();
+        }
+    }
+
+    pub(super) fn settings(&mut self, ui: &mut Ui, area: Rect) {
         let x = area.left() + 24.;
         let width = (area.width() - 48.).min(680.);
-        bold(
+        let compact = area.height() < 420.;
+        self.language_menu(
             ui,
-            pos2(x, area.top() + 30.),
-            "Скорость обновления в реальном времени",
-            16.,
+            rect(x, area.top() + if compact { 8. } else { 18. }, width, 48.),
         );
-        for (i, (name, ms)) in RATES.iter().enumerate() {
-            let r = rect(x, area.top() + 56. + i as f32 * 46., width, 43.);
+        let t = self.locale.text();
+        let top = area.top() + if compact { 50. } else { 67. };
+        let row_height = if compact { 40. } else { 46. };
+        bold(ui, pos2(x, top + 30.), &t.refresh_speed, 16.);
+        for (i, ms) in RATES.iter().enumerate() {
+            let name = &t.rates[i];
+            let r = rect(x, top + 54. + i as f32 * row_height, width, row_height - 3.);
             fill(ui, r, 4, FRAME);
             if button(ui, ("rate", i), r).clicked() {
                 self.rate = i;
@@ -221,14 +333,15 @@ impl App {
             );
             label(ui, p + vec2(20., 0.), LEFT, name, 14., TEXT);
             let delay = if *ms == 0 {
-                "Обновить вручную · F5".into()
+                t.manual.clone()
             } else {
-                format!("{} с", decimal(*ms as f32 / 1000.))
+                format!("{} {}", t.decimal(*ms as f64 / 1000.), t.seconds)
             };
             label(ui, r.right_center() - vec2(16., 0.), RIGHT, delay, 13., SUB);
         }
-        bold(ui, pos2(x, area.top() + 269.), "Управление окном", 16.);
-        let r = rect(x, area.top() + 292., width, 48.);
+        let next = top + 54. + 4. * row_height + if compact { 17. } else { 28. };
+        bold(ui, pos2(x, next), &t.window_options, 16.);
+        let r = rect(x, next + 21., width, 48.);
         fill(ui, r, 4, FRAME);
         if button(ui, "ontop", r).clicked() {
             self.on_top = !self.on_top;
@@ -243,7 +356,7 @@ impl App {
             ui,
             r.left_center() + vec2(16., 0.),
             LEFT,
-            "Поверх остальных окон",
+            &t.always_top,
             14.,
             TEXT,
         );
