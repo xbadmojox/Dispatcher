@@ -4,6 +4,7 @@ fn main() -> std::io::Result<()> {
     winresource::WindowsResource::new()
         .set("FileDescription", "Dispatcher Setup")
         .set("ProductName", "Dispatcher")
+        .set("OriginalFilename", "Dispatcher-Setup.exe")
         .set_manifest(
             r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
             <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">

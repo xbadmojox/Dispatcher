@@ -24,5 +24,7 @@ fn main() -> std::io::Result<()> {
     winresource::WindowsResource::new()
         .set_icon(file.to_str().unwrap())
         .set("FileDescription", "Dispecher")
+        .set("ProductName", "Dispatcher")
+        .set("OriginalFilename", "dispecher.exe")
         .compile()
 }

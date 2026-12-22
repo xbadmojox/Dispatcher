@@ -234,6 +234,8 @@ cargo build --release --locked
 </details>
 ## Code signing policy
 
+[Как устроены подпись и проверка выпусков](docs/signing.md)
+
 **Версия 0.2.2 и более ранние выпуски не подписаны.** Участие проекта в программе [SignPath Foundation](https://signpath.org/) пока не подтверждено. Контрольные суммы SHA-256 позволяют сравнить файлы с опубликованными, но не подтверждают личность издателя.
 
 The project is preparing to use SignPath Foundation. The following credit applies **only to releases signed under the Foundation program**.
