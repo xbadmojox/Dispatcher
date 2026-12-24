@@ -1,43 +1,78 @@
 use super::*;
 
 pub(super) fn spark(ui: &Ui, r: Rect, index: usize, history: &History) {
-    let values: Vec<_> = history
-        .points
-        .iter()
-        .rev()
-        .take(32)
-        .map(|p| p[index])
-        .collect();
-    let max = values.iter().copied().fold(0., f32::max);
-    let min = values
-        .iter()
-        .copied()
-        .fold(f32::INFINITY, f32::min)
-        .min(max);
+    let values = history.points.iter().rev().take(32).map(|p| p[index]);
+    if values.len() < 2 {
+        return;
+    }
+    let intervals = (values.len() - 1) as f32;
+    let finite = values.clone().filter(|v| v.is_finite());
+    let max = finite.clone().fold(0., f32::max);
+    let min = finite.fold(f32::INFINITY, f32::min).min(max);
     let span = (max - min).max(if index == 3 { 0.25 } else { 2. });
-    let mut previous: Option<Pos2> = None;
+    let points: Vec<_> = values
+        .enumerate()
+        .map(|(n, v)| {
+            pos2(
+                r.right() - r.width() * n as f32 / intervals,
+                r.bottom() - 2. - (v - min) / span * (r.height() - 5.),
+            )
+        })
+        .collect();
     let color = METRICS[index];
-    for (n, v) in values.iter().enumerate() {
-        if !v.is_finite() {
-            previous = None;
+    let fill = color.gamma_multiply(0.13);
+    for run in points.split(|p| !p.y.is_finite()) {
+        if run.len() < 2 {
             continue;
         }
-        let pt = pos2(
-            r.right() - r.width() * n as f32 / (values.len().max(2) - 1) as f32,
-            r.bottom() - 2. - (v - min) / span * (r.height() - 5.),
-        );
-        if let Some(last) = previous {
-            ui.painter().add(Shape::convex_polygon(
-                vec![pt, last, pos2(last.x, r.bottom()), pos2(pt.x, r.bottom())],
-                color.gamma_multiply(0.13),
-                Stroke::NONE,
-            ));
-            ui.painter()
-                .line_segment([pt, last], Stroke::new(1.45_f32, color));
+        let line = spark_curve(run);
+        let mut mesh = Mesh::default();
+        mesh.reserve_vertices(2 * line.len());
+        mesh.reserve_triangles(2 * (line.len() - 1));
+        for (i, &p) in line.iter().enumerate() {
+            mesh.colored_vertex(p, fill);
+            mesh.colored_vertex(pos2(p.x, r.bottom()), fill);
+            let k = 2 * i as u32;
+            if i > 0 {
+                mesh.add_triangle(k - 2, k - 1, k);
+                mesh.add_triangle(k, k - 1, k + 1);
+            }
         }
-        previous = Some(pt);
+        ui.painter().add(mesh);
+        ui.painter().line(line, Stroke::new(1.45_f32, color));
     }
 }
+
+// Monotone cubic Hermite interpolation for equally spaced readings. The harmonic
+// mean limits the slope on steep transitions, and turns have a flat tangent.
+fn spark_curve(points: &[Pos2]) -> Vec<Pos2> {
+    const STEPS: usize = 8;
+    let mut line = Vec::with_capacity(1 + STEPS * (points.len() - 1));
+    line.push(points[0]);
+    let mut start = points[1].y - points[0].y;
+    for (i, pair) in points.windows(2).enumerate() {
+        let (a, b) = (pair[0], pair[1]);
+        let delta = b.y - a.y;
+        let end = match points.get(i + 2).map(|p| p.y - b.y) {
+            Some(next) if delta * next > 0. => 2. * delta * next / (delta + next),
+            Some(_) => 0.,
+            None => delta,
+        };
+        if start != delta || end != delta {
+            for step in 1..STEPS {
+                let t = step as f32 / STEPS as f32;
+                let y = a.y
+                    + delta * t * t * (3. - 2. * t)
+                    + t * (1. - t) * ((1. - t) * start - t * end);
+                line.push(pos2(egui::lerp(a.x..=b.x, t), y));
+            }
+        }
+        line.push(b);
+        start = end;
+    }
+    line
+}
+
 fn graph(ui: &Ui, r: Rect, index: usize, history: &History, large: bool) -> f32 {
     let c = METRICS[index];
     let paint = ui.painter();
@@ -412,5 +447,84 @@ impl App {
                 if compact { 60. } else { 64. },
             ),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Measure the painted line in logical pixels, independently of its tessellation.
+    fn spark_lines(values: &[f32], width: f32) -> Vec<Vec<Pos2>> {
+        let mut history = History::default();
+        history.points.extend(values.iter().map(|&v| [v; 4]));
+        let frame = Context::default().run(RawInput::default(), |ctx| {
+            CentralPanel::default().show(ctx, |ui| {
+                spark(ui, rect(0., 0., width, 20.), 0, &history);
+            });
+        });
+        frame
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                Shape::LineSegment { points, .. } => Some(points.to_vec()),
+                Shape::Path(path) if !path.closed => Some(path.points),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn height_at(lines: &[Vec<Pos2>], x: f32) -> Option<f32> {
+        lines
+            .iter()
+            .flat_map(|line| line.windows(2))
+            .find_map(|pair| {
+                let (a, b) = (pair[0], pair[1]);
+                (a.x.min(b.x)..=a.x.max(b.x))
+                    .contains(&x)
+                    .then(|| egui::remap(x, a.x..=b.x, a.y..=b.y))
+            })
+    }
+
+    #[test]
+    fn spark_rounds_both_sides_of_a_peak_without_lowering_it() {
+        let lines = spark_lines(&[0., 15., 0.], 16.);
+        assert_eq!(height_at(&lines, 8.), Some(3.));
+        for x in [6., 10.] {
+            let y = height_at(&lines, x).unwrap();
+            // A straight flank is 3 + 15/4 pixels from the top here.
+            assert!(
+                (3.0..6.75).contains(&y),
+                "sharp or overshooting peak at {x}, y={y}"
+            );
+        }
+    }
+
+    #[test]
+    fn spark_preserves_plateaus_and_gaps_in_the_latest_32_samples() {
+        let mut values = [0.; 33];
+        values[0] = 100.; // Outside the visible range.
+        values[1..8].copy_from_slice(&[0., 15., 15., 0., f32::NAN, 9., f32::NAN]);
+        let lines = spark_lines(&values, 248.);
+        assert_eq!(height_at(&lines, 0.), Some(18.));
+        assert_eq!(height_at(&lines, 12.), Some(3.));
+        for x in [32., 40., 48.] {
+            assert_eq!(height_at(&lines, x), None);
+        }
+        assert_eq!(height_at(&lines, 248.), Some(18.));
+        assert!(lines.iter().flatten().all(|p| (3.0..=18.).contains(&p.y)));
+    }
+
+    #[test]
+    fn spark_keeps_a_shallow_rise_between_steep_climbs_monotone() {
+        let lines = spark_lines(&[0., 7., 7.25, 15.], 24.);
+        let mut y = height_at(&lines, 8.).unwrap();
+        assert_eq!(y, 11.);
+        for x in 9..=16 {
+            let next = height_at(&lines, x as f32).unwrap();
+            assert!(next <= y);
+            y = next;
+        }
+        assert_eq!(y, 10.75);
     }
 }
