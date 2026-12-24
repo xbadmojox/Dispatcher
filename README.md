@@ -13,14 +13,14 @@
 
 [![From live processes to the busiest apps in the last day and a 30-day CPU graph for Firefox](design/dispatcher.gif)](design/dispatcher.gif)
 
-*18-second demo with sample data from the development build. [View still images](#screenshots).*
+*18-second demo with sample data. [View still images](#screenshots).*
 
 Use the **ZIP** for live monitoring. The **installer** adds a local service that records usage even when the window is closed. It keeps one day of history by default, with options for 7 or 30 days. Replacing Windows Task Manager is optional.
 
 ## Quick start
 
-1. Extract both files from the ZIP into the same folder and run `dispecher.exe`. The window title in version 0.2.3 is `Dispecher`.
-2. Version 0.2.3 starts in Russian. Choose **Параметры → Язык интерфейса → English**. The development build follows your Windows display language until you choose a language.
+1. Extract both files from the ZIP into the same folder and run `dispecher.exe`.
+2. [Dispatcher 0.2.4](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.4) uses your Windows display language when a translation is available. To switch to English from Russian, choose **Параметры → Язык интерфейса → English**.
 3. In **Processes**, click a column heading to sort. Expand an app to see each process ID (PID) and its resource usage.
 
 You need Windows 11 x64 and a graphics driver with OpenGL support. The portable app leaves **Ctrl+Shift+Esc** unchanged.
@@ -54,7 +54,7 @@ If Dispatcher helped you track down a slowdown, give it a **Star** on GitHub so 
 
 ## Code signing policy
 
-**Version 0.2.3 and earlier releases are unsigned.** [Nikolay Kelchin (@xbadmojox)](https://github.com/xbadmojox) maintains the project and publishes releases. The automated signing workflow is disabled. Compare your downloads with the SHA-256 checksums attached to the same release. A matching checksum confirms file integrity but does not identify the publisher. [Signing and verification guide in Russian](docs/signing.md).
+**Version 0.2.4 and earlier releases are unsigned.** [Nikolay Kelchin (@xbadmojox)](https://github.com/xbadmojox) maintains the project and publishes releases. The automated signing workflow is disabled. Compare your downloads with the SHA-256 checksums attached to the same release. A matching checksum confirms file integrity but does not identify the publisher. [Signing and verification guide in Russian](docs/signing.md).
 
 ### Privacy policy
 

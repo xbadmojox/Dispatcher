@@ -2,7 +2,7 @@
 
 ## Выбор режима
 
-Скачайте [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe). Внутри уже есть `dispecher.exe` и `localization.json`. Для установки не нужны ZIP, Rust, Git или доступ к сети. Сравните результат `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256` со строкой установщика в [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt).
+Приложение и установщик версии 0.2.4 выпущены без цифровой подписи. Скачайте [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe). Внутри уже есть `dispecher.exe` и `localization.json`. Для установки не нужны ZIP, Rust, Git или доступ к сети. Сравните результат `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256` со строкой установщика в [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt).
 
 | Команда PowerShell | Действие |
 | --- | --- |
@@ -31,7 +31,7 @@
 
 ### Служба журнала
 
-В сборке 0.2.3 команды `install` и `replace` регистрируют и запускают `DispecherMetrics` (Dispecher Metrics) с автоматическим стартом от LocalSystem. Это отдельный процесс `dispecher.exe --metrics-service`. Журнал объединяет данные всех сеансов. Переносимый клиент может читать уже установленный журнал при наличии доступа. Команда `restore` управляет только выбором диспетчера.
+Команды `install` и `replace` устанавливают службу `DispecherMetrics`. При новой установке версии 0.2.4 в списке служб Windows она отображается как **Dispatcher Metrics** и запускается автоматически от имени LocalSystem. Это отдельный процесс `dispecher.exe --metrics-service`. Журнал объединяет данные всех сеансов. Переносимый клиент может читать уже установленный журнал при наличии доступа. Команда `restore` управляет только выбором диспетчера.
 
 Проверьте службу командой `.\Dispatcher-Setup.exe status`. Закройте окно программы на минуту, откройте снова и выберите **Аналитика → 5 мин**. График должен охватывать время без окна. В **Параметры → Журнал нагрузки** выберите 1, 7 или 30 суток. Служба применяет изменение при следующем замере, остановленная служба — после запуска. [Подробности хранения и очистки](../README.ru.md#журнал-нагрузки-и-аналитика).
 

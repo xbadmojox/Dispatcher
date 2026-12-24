@@ -1,19 +1,18 @@
 # Dispatcher roadmap
 
-## Available in [v0.2.3](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.3)
+## Released in [v0.2.4](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.4)
 
-- Monitor live processes with the portable ZIP.
-- Install the optional Windows service to record resource use for 1, 7 or 30 days.
+- Dispatcher uses your Windows display language on first launch when a translation is available. A language you select in Settings takes priority across restarts.
+- The window title, file properties, process list and setup messages now use **Dispatcher**. The executable is still `dispecher.exe`, and the installation and profile paths are unchanged.
+
+## Available since [v0.2.3](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.3)
+
+- Install the recording service to keep 1, 7 or 30 days of resource history.
 - Search recorded apps and compare average and peak usage, including after an app closes.
-
-## In development
-
-- Start in the Windows display language when a translation is available. Keep a language selected in Settings across restarts.
-- Show **Dispatcher** in the window, file properties and setup messages. Keep `dispecher.exe`, existing paths and saved settings compatible.
 
 ## WinGet
 
-The [WinGet submission for v0.2.3](https://github.com/microsoft/winget-pkgs/pull/516436) covers the portable app and its translations. Once Microsoft publishes the package, we can add a verified install command to the guides. The recording service still requires the [Windows installer](README.en.md#install-the-app-and-service).
+The [WinGet submission for v0.2.3](https://github.com/microsoft/winget-pkgs/pull/516436) covers the portable app and its translations. Once Microsoft publishes the package, we can add a verified install command to the guides. For the latest version, use the [GitHub downloads](https://github.com/xbadmojox/Dispatcher/releases/latest). The recording service requires the [Windows installer](README.en.md#install-the-app-and-service).
 
 ## What should come next?
 

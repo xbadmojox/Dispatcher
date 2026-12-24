@@ -4,23 +4,21 @@
 
 **Dispatcher is a task manager and resource monitor for Windows 11 x64.** If your computer slows down, open **Processes** to see what is busy now. If the slowdown happened earlier, open **Analytics** to see which apps used the most CPU, memory, disk I/O or network bandwidth during that period. The graphs also show when the computer was asleep or powered off.
 
-Use it alongside Windows Task Manager, or choose to open it with **Ctrl+Shift+Esc**. The app runs locally. In version 0.2.3, the window title is `Dispecher` and the executable is `dispecher.exe`.
+Use it alongside Windows Task Manager, or choose to open it with **Ctrl+Shift+Esc**. The app runs locally. Version 0.2.4 displays **Dispatcher** in the window title and process list. The executable is still `dispecher.exe`.
 
-| Download | What you get |
-| --- | --- |
-| [Portable ZIP](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) | Try the live monitor without installation. It can read an existing log if you have access. |
-| [Windows installer](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) | Install the app and a Windows service that records usage even when the window is closed. Replacing Windows Task Manager is optional. |
-| [SHA-256 checksums](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt) | Compare the files with the published build. See [Code signing](#code-signing). |
+- [Portable ZIP](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) — try the live monitor without installation. It can read an existing log if you have access.
+- [Windows installer](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) — install the app and a Windows service that records usage even when the window is closed. Replacing Windows Task Manager is optional.
+- [SHA-256 checksums](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt) — compare the files with the published build. See [Code signing](#code-signing).
 
 ## Quick start
 
 1. Download the ZIP and extract **both files into the same folder**. Keep `localization.json` beside `dispecher.exe`.
-2. Run `dispecher.exe`. Version 0.2.3 starts in Russian. Open **Параметры** in the top right and choose **English** from the **Язык интерфейса** dropdown. The development build uses your [Windows display language](#languages) by default.
+2. Run `dispecher.exe`. On first launch, Dispatcher uses your [Windows display language](#languages) if available, otherwise English. To switch from Russian, choose **Параметры → Язык интерфейса → English**.
 3. On **Processes**, click a column heading to sort. Expand a group to see each process ID (PID). Right-click a row to inspect the file, switch to its window or end the task.
 
 You need Windows 11 x64 and a graphics driver with OpenGL support. The portable app runs with your current permissions. If the language file is missing or damaged, restore it from the same version of the ZIP.
 
-![Settings with English selected in the development build](design/language.png)
+![Dispatcher 0.2.4 settings with English selected](design/language.png)
 
 ## What you can do
 
@@ -48,7 +46,7 @@ Download [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases
 | `.\Dispatcher-Setup.exe restore` | Restore Windows Task Manager for all users. Keep the app, service, history and language preference. |
 | `.\Dispatcher-Setup.exe remove-service` | Stop recording and unregister the service. Keep existing data and settings. |
 
-Windows requests administrator approval for system changes. The installer prints messages in Russian. Launch `C:\Program Files\Dispecher\dispecher.exe`. Both installation commands include **Dispecher Metrics** in version 0.2.3. If setup detects different files or custom translations, it stops so you can [back them up before upgrading](#updates-and-removal).
+Windows requests administrator approval for system changes. The installer prints messages in Russian. Launch `C:\Program Files\Dispecher\dispecher.exe`. Both installation commands include the recording service. On a new installation, its display name is **Dispatcher Metrics**. Its service name remains `DispecherMetrics`. If setup detects different files or custom translations, it stops so you can [back them up before upgrading](#updates-and-removal).
 
 ### Use Dispatcher as the default
 
@@ -172,9 +170,9 @@ To remove the app, stop after backing up the installation folder. Automatic clea
 
 ## Languages
 
-In the development build, a saved choice takes priority. Without a valid choice, Dispatcher looks for a translation matching the Windows display language, first by full tag (e.g. `de-AT`), then by language (`de`). If neither is available, it uses English.
+Starting with 0.2.4, Dispatcher checks for a saved language first. If the choice is missing or unavailable, Dispatcher looks for a translation matching the Windows display language, first by full tag (e.g. `ru-RU`), then by language (`ru`). If neither is available, it uses English.
 
-Choose **Settings → Language** to switch languages, including while paused. The app saves the choice in `%LOCALAPPDATA%\Dispecher\language.txt`. Names and service descriptions supplied by Windows keep their original language.
+Choose **Settings → Language** to switch languages, including while paused. The app saves your choice in `%LOCALAPPDATA%\Dispecher\language.txt`, even when you select the language already shown. That choice takes priority if you later change your Windows display language. Names and service descriptions supplied by Windows keep their original language.
 
 To add a language, append an object to the `languages` array in [localization.json](localization.json). Separate it from the previous entry with a comma.
 
@@ -233,7 +231,7 @@ Screenshot mode saves the app's own window to `target/ui/` and closes it. Some s
 
 ## Code signing
 
-Version 0.2.3 is unsigned. Compare the output of `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256` with [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt). Checksums can detect a mismatch but cannot identify the publisher. See the project's [code signing policy](README.md#code-signing-policy).
+Version 0.2.4 is unsigned. Compare the output of `Get-FileHash .\Dispatcher-Setup.exe -Algorithm SHA256` with [SHA256SUMS.txt](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt). Checksums can detect a mismatch but cannot identify the publisher. See the project's [code signing policy](README.md#code-signing-policy).
 
 ## Privacy and license
 

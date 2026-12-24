@@ -59,4 +59,4 @@ Get-AuthenticodeSignature .\dispecher.exe, .\Dispatcher-Setup.exe |
     Select-Object Path, Status, @{Name='Publisher'; Expression={$_.SignerCertificate.Subject}}
 ```
 
-Для выпуска, подписанного по программе фонда, ожидаются статус `Valid` и издатель SignPath Foundation. [Выпуск 0.2.3](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.3) и предыдущие версии опубликованы без подписи.
+Для выпуска, подписанного по программе фонда, ожидаются статус `Valid` и издатель SignPath Foundation. [Выпуск 0.2.4](https://github.com/xbadmojox/Dispatcher/releases/tag/v0.2.4) и предыдущие версии опубликованы без подписи.
