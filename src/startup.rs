@@ -395,14 +395,14 @@ mod tests {
             .applications(&f.root, None, false)
             .pop()
             .unwrap();
-        assert_eq!(app.title, "Dispecher");
+        assert_eq!(app.title, "Dispatcher");
         assert!(app.has_file_title);
         assert_eq!(app.path, exe);
         f.flip(&app.item).unwrap();
         assert_eq!(run.get_value::<String, _>("short-key").unwrap(), command);
         let approved = f.root.open_subkey(format!(r"{APPROVAL}\Run32")).unwrap();
         assert_eq!(approved.get_raw_value("short-key").unwrap().bytes[0], 3);
-        assert!(approved.get_raw_value("Dispecher").is_err());
+        assert!(approved.get_raw_value("Dispatcher").is_err());
     }
 
     #[test]

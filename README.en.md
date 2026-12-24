@@ -15,12 +15,12 @@ Use it alongside Windows Task Manager, or choose to open it with **Ctrl+Shift+Es
 ## Quick start
 
 1. Download the ZIP and extract **both files into the same folder**. Keep `localization.json` beside `dispecher.exe`.
-2. Run `dispecher.exe`. The first launch uses Russian. Open **Параметры** in the top right and choose **English** from the **Язык интерфейса** dropdown.
+2. Run `dispecher.exe`. Version 0.2.3 starts in Russian. Open **Параметры** in the top right and choose **English** from the **Язык интерфейса** dropdown. The development build uses your [Windows display language](#languages) by default.
 3. On **Processes**, click a column heading to sort. Expand a group to see each process ID (PID). Right-click a row to inspect the file, switch to its window or end the task.
 
 You need Windows 11 x64 and a graphics driver with OpenGL support. The portable app runs with your current permissions. If the language file is missing or damaged, restore it from the same version of the ZIP.
 
-![Settings with English selected](design/language.png)
+![Settings with English selected in the development build](design/language.png)
 
 ## What you can do
 
@@ -83,11 +83,11 @@ Check the `Debugger` string (`REG_SZ`). Proceed only if it reads exactly `"C:\Pr
 
 ## Analytics and resource history
 
-Open **Analytics** and choose **Whole computer** or an app. Type any part of the name or executable in the search box. Both `Password` and `kpm.exe` find **Kaspersky Password Manager — kpm.exe**. Clear the query with **×**. Hover over a shortened name to see it in full.
+Open **Analytics** and choose **Whole computer** or an app. Type any part of the name or executable in the search box. Both `fire` and `firefox.exe` find **Mozilla Firefox — firefox.exe**. Clear the query with **×**. Hover over a shortened name to see it in full.
 
 The app remembers names seen in running processes and startup entries during the current session. If the name is missing or ambiguous, the list shows just the executable. The recorder groups samples by filename across sessions and folders.
 
-![Searching for kpm.exe in Analytics using sample data](design/analytics-en.png)
+![Searching for Firefox in Analytics using sample data](design/analytics-en.png)
 
 Choose **5 min**, **1 hour**, **1 day**, **7 days** or **30 days**. Click a metric card. Hover over the graph to read all four counters at a local time. The five-minute view shows individual seconds. Longer views show interval boundaries, averages and peaks. A dash means a reading was unavailable.
 
@@ -171,6 +171,8 @@ For an **installed copy**, use the new installer in PowerShell.
 To remove the app, stop after backing up the installation folder. Automatic cleanup stops when the service stops. To delete retained history, first unregister the service and close every app window, then remove only `C:\ProgramData\Dispecher\metrics-v1.db` with administrator permissions. Leave its directory in place. See the [detailed recovery guide in Russian](docs/windows-install.md).
 
 ## Languages
+
+In the development build, a saved choice takes priority. Without a valid choice, Dispatcher looks for a translation matching the Windows display language, first by full tag (e.g. `de-AT`), then by language (`de`). If neither is available, it uses English.
 
 Choose **Settings → Language** to switch languages, including while paused. The app saves the choice in `%LOCALAPPDATA%\Dispecher\language.txt`. Names and service descriptions supplied by Windows keep their original language.
 

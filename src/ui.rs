@@ -194,7 +194,7 @@ impl App {
         setup(ctx);
         let icon = app_icon();
         let logo = ctx.load_texture(
-            "Dispecher",
+            "Dispatcher",
             ColorImage::from_rgba_unmultiplied([32, 32], &icon.rgba),
             TextureOptions::LINEAR,
         );
@@ -332,7 +332,7 @@ impl App {
             rect(0., 0., 1., 1.),
             Color32::WHITE,
         );
-        bold(ui, pos2(56., 22.), "Dispecher", 19.);
+        bold(ui, pos2(56., 22.), "Dispatcher", 19.);
         for (i, (icon, cmd, hint)) in [
             (
                 '\u{e921}',
@@ -848,7 +848,7 @@ impl App {
                 }
                 return;
             }
-            Window::new("Dispecher")
+            Window::new("Dispatcher")
                 .anchor(CENTER, Vec2::ZERO)
                 .frame(
                     Frame::window(&ctx.style())

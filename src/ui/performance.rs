@@ -289,9 +289,7 @@ impl App {
                     }
                 });
             });
-        if let Some(i) = selected
-            && i != self.locale.current
-        {
+        if let Some(i) = selected {
             if self.locale.change(i).is_err() {
                 self.error = Some(Problem::Save);
             }

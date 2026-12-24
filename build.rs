@@ -23,7 +23,7 @@ fn main() -> std::io::Result<()> {
     icons.write(fs::File::create(&file)?)?;
     winresource::WindowsResource::new()
         .set_icon(file.to_str().unwrap())
-        .set("FileDescription", "Dispecher")
+        .set("FileDescription", "Dispatcher")
         .set("ProductName", "Dispatcher")
         .set("OriginalFilename", "dispecher.exe")
         .compile()

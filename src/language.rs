@@ -208,7 +208,7 @@ pub struct Localization {
 }
 
 impl Localization {
-    pub fn load(dictionary: &Path, file: Option<PathBuf>) -> io::Result<Self> {
+    pub fn load(dictionary: &Path, file: Option<PathBuf>, ui_language: &str) -> io::Result<Self> {
         let json = fs::read_to_string(dictionary)?;
         let data: Dictionary = serde_json::from_str(json.trim_start_matches('\u{feff}'))?;
         let invalid = |field| io::Error::new(io::ErrorKind::InvalidData, field);
@@ -239,10 +239,20 @@ impl Localization {
         }
         let stored = file.as_ref().and_then(|path| fs::read_to_string(path).ok());
         let index = |id: &str| languages.iter().position(|l| l.id == id);
+        let windows_match = |tag: &str| {
+            languages
+                .iter()
+                .position(|l| l.id.eq_ignore_ascii_case(tag))
+        };
         let current = stored
             .as_deref()
             .and_then(|id| index(id.trim()))
-            .or_else(|| index("ru"))
+            .or_else(|| windows_match(ui_language))
+            .or_else(|| {
+                ui_language
+                    .split_once('-')
+                    .and_then(|(base, _)| windows_match(base))
+            })
             .or_else(|| index("en"))
             .unwrap_or_default();
         Ok(Self {
@@ -274,7 +284,7 @@ impl Localization {
 
     #[cfg(test)]
     pub fn test() -> Self {
-        Self::load(Path::new(DICTIONARY), None).unwrap()
+        Self::load(Path::new(DICTIONARY), None, "ru").unwrap()
     }
 }
 
@@ -364,28 +374,33 @@ impl Text {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn load(file: Option<PathBuf>) -> Localization {
-        Localization::load(Path::new("localization.json"), file).unwrap()
-    }
+
     #[test]
-    fn language_survives_restart_and_a_bad_file_falls_back_to_russian() {
+    fn windows_language_is_used_only_without_a_valid_preference() {
         let dir = std::env::temp_dir().join(format!("dispecher-lang-{}", std::process::id()));
         let path = dir.join("language.txt");
-        let load = || load(Some(path.clone()));
-        let mut pref = load();
+        let load =
+            |tag: &str| Localization::load(Path::new(DICTIONARY), Some(path.clone()), tag).unwrap();
+        let mut pref = load("RU-ru");
         assert_eq!(pref.selected(), "ru");
+        for tag in ["en-US", "fr-FR", ""] {
+            assert_eq!(load(tag).selected(), "en");
+        }
+        assert!(!path.exists());
         pref.change(pref.test_index("en")).unwrap();
-        assert_eq!(load().selected(), "en");
+        assert_eq!(load("ru-RU").selected(), "en");
         pref.change(pref.test_index("ru")).unwrap();
-        assert_eq!(load().selected(), "ru");
+        assert_eq!(load("en-US").selected(), "ru");
+        std::fs::write(&path, "missing").unwrap();
+        assert_eq!(load("ru-RU").selected(), "ru");
         std::fs::write(&path, [0xff]).unwrap();
-        assert_eq!(load().selected(), "ru");
+        assert_eq!(load("en-US").selected(), "en");
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
     }
     #[test]
     fn unwritable_preference_still_changes_current_language_and_reports_failure() {
-        let mut pref = load(None);
+        let mut pref = Localization::test();
         assert!(pref.change(pref.test_index("en")).is_err());
         assert_eq!(pref.selected(), "en");
     }
@@ -396,7 +411,8 @@ mod tests {
         let mut data: serde_json::Value =
             serde_json::from_slice(&std::fs::read("localization.json").unwrap()).unwrap();
         let packs = data["languages"].as_array_mut().unwrap();
-        packs.retain(|pack| pack["id"] != "de-AT");
+        packs.retain(|pack| pack["id"] != "de-AT" && pack["id"] != "de");
+        packs.push(serde_json::json!({"id": "de", "name": "Deutsch", "strings": {}}));
         packs.insert(
             0,
             serde_json::json!({
@@ -406,12 +422,12 @@ mod tests {
             }),
         );
         std::fs::write(&path, serde_json::to_vec(&data).unwrap()).unwrap();
-        let catalog = Localization::load(&path, None).unwrap();
+        let catalog = Localization::load(&path, None, "de-at").unwrap();
         std::fs::remove_file(path).unwrap();
         let german = &catalog.languages[catalog.test_index("de-AT")];
         assert_eq!(german.name, "Deutsch");
         assert_eq!(german.text.new_task, "Neue Aufgabe");
         assert_eq!(german.text.always_top, "Always on top");
-        assert_eq!(catalog.selected(), "ru");
+        assert_eq!(catalog.selected(), "de-AT");
     }
 }

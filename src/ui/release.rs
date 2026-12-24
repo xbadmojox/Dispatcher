@@ -42,7 +42,7 @@ impl App {
         bold(
             ui,
             pos2(x, y - 11.),
-            concat!("Dispecher ", env!("CARGO_PKG_VERSION")),
+            concat!("Dispatcher ", env!("CARGO_PKG_VERSION")),
             15.,
         );
         let (text, color) = match &self.update {

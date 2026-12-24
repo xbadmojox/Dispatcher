@@ -22,6 +22,20 @@ pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 
+pub fn ui_language() -> String {
+    use windows_sys::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+    let mut name = [0u16; 85]; // LOCALE_NAME_MAX_LENGTH, including the terminator.
+    let len = unsafe {
+        LCIDToLocaleName(
+            u32::from(GetUserDefaultUILanguage()),
+            name.as_mut_ptr(),
+            name.len() as i32,
+            0,
+        )
+    };
+    String::from_utf16_lossy(&name[..(len as usize).saturating_sub(1)])
+}
+
 pub fn windows() -> HashMap<u32, HWND> {
     top_level_windows(true)
 }

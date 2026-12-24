@@ -1,19 +1,26 @@
 # Dispatcher — Windows Task Manager Alternative
 
-[Русский](README.ru.md) · [English guide](README.en.md) · [Latest release](https://github.com/xbadmojox/Dispatcher/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/xbadmojox/Dispatcher?label=release&color=35b489)](https://github.com/xbadmojox/Dispatcher/releases/latest)
+[![Release asset downloads](https://img.shields.io/github/downloads/xbadmojox/Dispatcher/total?label=asset%20downloads&color=478bd6)](https://github.com/xbadmojox/Dispatcher/releases)
+[![GPL-3.0-only](https://img.shields.io/github/license/xbadmojox/Dispatcher)](LICENSE)
+[![Windows release build](https://github.com/xbadmojox/Dispatcher/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/xbadmojox/Dispatcher/actions/workflows/release.yml)
 
-**Dispatcher** is an open-source task manager for Windows 11 x64 built with Rust. See which apps are using the most CPU, memory, disk I/O or network bandwidth. If your PC slowed down earlier, check **Analytics** to see which apps were busy at the time, even if they’ve since closed.
+[Русский](README.ru.md) · [English guide](README.en.md) · [Screenshots](#screenshots) · [Roadmap](ROADMAP.md)
+
+**What slowed down your PC yesterday?** Dispatcher is an open-source task manager for Windows 11 x64 built with Rust. Watch CPU, memory, disk and network usage live. With recording enabled, you can trace a spike back to an app even after it closes.
 
 [**Download ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [**Windows installer**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) · [Checksums](https://github.com/xbadmojox/Dispatcher/releases/latest/download/SHA256SUMS.txt)
 
-Use the portable ZIP for live monitoring. The installer adds a local service that records usage even when the window is closed. It keeps one day of history by default, with options for 7 or 30 days. Replacing Windows Task Manager is optional.
+[![From live processes to the busiest apps in the last day and a 30-day CPU graph for Firefox](design/dispatcher.gif)](design/dispatcher.gif)
 
-[![Dispatcher Analytics showing CPU usage, a sleep interval and an app search with sample data](design/analytics-en.png)](design/analytics-en.png)
+*18-second demo with sample data from the development build. [View still images](#screenshots).*
+
+Use the **ZIP** for live monitoring. The **installer** adds a local service that records usage even when the window is closed. It keeps one day of history by default, with options for 7 or 30 days. Replacing Windows Task Manager is optional.
 
 ## Quick start
 
 1. Extract both files from the ZIP into the same folder and run `dispecher.exe`. The window title in version 0.2.3 is `Dispecher`.
-2. The app starts in Russian. Choose **Параметры → Язык интерфейса → English**.
+2. Version 0.2.3 starts in Russian. Choose **Параметры → Язык интерфейса → English**. The development build follows your Windows display language until you choose a language.
 3. In **Processes**, click a column heading to sort. Expand an app to see each process ID (PID) and its resource usage.
 
 You need Windows 11 x64 and a graphics driver with OpenGL support. The portable app leaves **Ctrl+Shift+Esc** unchanged.
@@ -32,6 +39,18 @@ Approve the Windows prompt and open `C:\Program Files\Dispecher\dispecher.exe`. 
 - [Restore Windows Task Manager](README.en.md#restore-windows-task-manager)
 - [Manage processes, startup apps and services](README.en.md#manage-processes-startup-apps-and-services)
 - [Build and test from source](README.en.md#build-and-test)
+
+## Screenshots
+
+Select an image to open it at full size. The examples use sample data.
+
+| Live processes | CPU performance |
+| --- | --- |
+| [![Applications sorted by CPU use](design/processes.png)](design/processes.png) | [![Live CPU, memory, disk and network graphs](design/performance.png)](design/performance.png) |
+| **Top apps over the last day** | **30 days of CPU history** |
+| [![Average resource use by executable](design/top-apps.png)](design/top-apps.png) | [![Average and peak CPU use for Firefox](design/history.png)](design/history.png) |
+
+If Dispatcher helped you track down a slowdown, give it a **Star** on GitHub so others can find it. See the [roadmap](ROADMAP.md) or [suggest an improvement](https://github.com/xbadmojox/Dispatcher/issues/new).
 
 ## Code signing policy
 

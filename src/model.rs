@@ -137,7 +137,7 @@ pub struct Sort {
 
 impl Process {
     pub fn recorder(&self) -> bool {
-        self.name == "Dispecher Metrics" && self.exe.eq_ignore_ascii_case("dispecher.exe")
+        self.name == "Dispatcher Metrics" && self.exe.eq_ignore_ascii_case("dispecher.exe")
     }
     pub fn instance(&self) -> Instance {
         Instance {

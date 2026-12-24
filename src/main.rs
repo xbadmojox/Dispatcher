@@ -31,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .join("Dispecher")
             .join("language.txt")
     });
-    let locale = match Localization::load(&path, preference) {
+    let locale = match Localization::load(&path, preference, &windows::ui_language()) {
         Ok(locale) => locale,
         Err(error) => {
             use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MessageBoxW};
@@ -40,7 +40,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 MessageBoxW(
                     std::ptr::null_mut(),
                     message.as_ptr(),
-                    windows::wide("Dispecher").as_ptr(),
+                    windows::wide("Dispatcher").as_ptr(),
                     MB_ICONERROR,
                 );
             }
@@ -83,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
     eframe::run_native(
-        "Dispecher",
+        "Dispatcher",
         options,
         Box::new(move |cc| Ok(Box::new(ui::App::new(&cc.egui_ctx, locale)))),
     )?;

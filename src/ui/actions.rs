@@ -1147,10 +1147,12 @@ mod tests {
             screen.app.locale.current = screen.app.locale.test_index(locale);
             let labels = screen.labels();
             assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+            assert!(screen.app.locale.text().title.ends_with(" — Dispatcher"));
+            assert!(labels.iter().any(|label| label == "Dispatcher"));
             assert!(
                 labels
                     .iter()
-                    .any(|label| label.contains(env!("CARGO_PKG_VERSION")))
+                    .any(|label| label == concat!("Dispatcher ", env!("CARGO_PKG_VERSION")))
             );
         }
     }
@@ -1333,10 +1335,18 @@ mod tests {
         screen.app.locale = Localization::load(
             std::path::Path::new("localization.json"),
             Some(file.clone()),
+            "ru",
         )
         .unwrap();
         screen.app.view.open(6);
         assert!(screen.labels().contains(&"Параметры".to_string()));
+        screen.press("language");
+        let current = screen
+            .ctx
+            .read_response(Id::new(("choose-language", screen.app.locale.current)))
+            .unwrap();
+        screen.click(current.rect.center(), PointerButton::Primary);
+        assert_eq!(std::fs::read_to_string(&file).as_deref().ok(), Some("ru"));
         screen.press("language");
         let en = screen.app.locale.test_index("en");
         let english = screen

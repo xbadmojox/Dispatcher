@@ -13,6 +13,14 @@ foreach ($file in $client,$installer) {
     }
 }
 
+if ((Get-Item -LiteralPath $client).VersionInfo.FileDescription -cne 'Dispatcher') {
+    throw 'Unexpected application name in Windows file properties'
+}
+$help = & $installer | Out-String
+if ($help -cnotmatch '(?m)^Dispatcher-Setup\.exe +install +.*\bDispatcher\b' -or $help -cmatch '\bDispecher\b') {
+    throw 'Unexpected name in setup instructions'
+}
+
 $lines = Get-Content -LiteralPath "$dist\SHA256SUMS.txt"
 if ($lines.Count -ne 2) { throw 'Expected two checksums' }
 foreach ($file in $installer,$zip) {

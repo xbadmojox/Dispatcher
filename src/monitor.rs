@@ -155,9 +155,9 @@ impl Monitor {
                 .or_insert_with(|| windows::version(image));
             let recorder = recorder_pid == Some(pid);
             let name = if recorder {
-                "Dispecher Metrics".into()
+                "Dispatcher Metrics".into()
             } else if pid == std::process::id() {
-                "Dispecher".into()
+                "Dispatcher".into()
             } else {
                 process_label(pid, &exe, desc, &services)
             };
@@ -460,7 +460,7 @@ mod tests {
         assert!(
             data.processes
                 .iter()
-                .any(|p| p.pid == std::process::id() && p.name == "Dispecher")
+                .any(|p| p.pid == std::process::id() && p.name == "Dispatcher")
         );
         assert!(
             data.metrics[0].is_nan() && data.metrics[3].is_nan(),

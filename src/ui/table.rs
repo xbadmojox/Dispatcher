@@ -909,7 +909,7 @@ mod tests {
     #[test]
     fn recorder_is_not_a_child_of_the_gui() {
         let mut data = Snapshot::default();
-        for (pid, name) in [(12, "Dispecher"), (13, "Dispecher Metrics")] {
+        for (pid, name) in [(12, "Dispatcher"), (13, "Dispatcher Metrics")] {
             data.processes.push(Process {
                 pid,
                 name: name.into(),

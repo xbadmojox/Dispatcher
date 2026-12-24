@@ -46,7 +46,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Installer build failed.' }
     }
     if ($appVersion -cne (Get-Item -LiteralPath $installer).VersionInfo.ProductVersion) {
-        throw 'Setup and Dispecher versions must match.'
+        throw 'Setup and Dispatcher versions must match.'
     }
 } finally {
     $env:CARGO_ENCODED_RUSTFLAGS = $flags

@@ -180,7 +180,7 @@ pub(super) fn manage(verb: &str) -> io::Result<()> {
             .create_service(
                 &ServiceInfo {
                     name: NAME.into(),
-                    display_name: "Dispecher Metrics".into(),
+                    display_name: "Dispatcher Metrics".into(),
                     service_type: ServiceType::OWN_PROCESS,
                     start_type: ServiceStartType::AutoStart,
                     error_control: ServiceErrorControl::Normal,

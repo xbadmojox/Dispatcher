@@ -1,4 +1,4 @@
-//! Installer for the fixed, embedded Dispecher release. No external payload or path arguments.
+//! Installer for the fixed, embedded Dispatcher release. No external payload or path arguments.
 use std::{
     env, fs, io,
     io::Write,
@@ -241,18 +241,18 @@ fn with_service(
                 "Для установки программы и службы журнала нагрузки подтвердите запрос Windows."
             );
             if verb == "replace" {
-                println!("Dispecher заменит диспетчер задач Windows для всех пользователей.")
+                println!("Dispatcher заменит диспетчер задач Windows для всех пользователей.")
             }
             elevated(verb)?;
             verify_files(dir)?;
-            println!("Установлен Dispecher {}.", env!("CARGO_PKG_VERSION"));
+            println!("Установлен Dispatcher {}.", env!("CARGO_PKG_VERSION"));
             return Ok(());
         }
         deploy(dir, || verify_files(dir))?;
         service(verb)?;
         if verb == "install" {
             println!(
-                "Установлен Dispecher {}. Выбор диспетчера задач не изменён.",
+                "Установлен Dispatcher {}. Выбор диспетчера задач не изменён.",
                 env!("CARGO_PKG_VERSION")
             );
             println!(
@@ -271,7 +271,7 @@ fn with_service(
         match current {
             State::Standard => println!("Выбран диспетчер задач Windows."),
             State::Installed => {
-                println!("Выбран Dispecher. Путь {}.", dir.display());
+                println!("Выбран Dispatcher. Путь {}.", dir.display());
                 verify_files(dir)?;
                 println!("Файлы соответствуют версии {}.", env!("CARGO_PKG_VERSION"));
             }
@@ -310,11 +310,11 @@ fn with_service(
     if replacing {
         verify_files(dir)?;
         println!(
-            "Выбран Dispecher {}. Нажмите Ctrl+Shift+Esc.",
+            "Выбран Dispatcher {}. Нажмите Ctrl+Shift+Esc.",
             env!("CARGO_PKG_VERSION")
         );
     } else {
-        println!("Выбран диспетчер задач Windows. Файлы Dispecher сохранены.");
+        println!("Выбран диспетчер задач Windows. Файлы Dispatcher сохранены.");
     }
     Ok(())
 }
@@ -336,9 +336,9 @@ fn main() -> ExitCode {
         _ => {
             println!(
                 "Dispatcher Setup {}\n\
-                 Dispatcher-Setup.exe install   Установить Dispecher и службу журнала без замены диспетчера задач\n\
-                 Dispatcher-Setup.exe replace   Установить службу журнала и выбрать Dispecher вместо диспетчера Windows для всех пользователей\n\
-                 Dispatcher-Setup.exe restore   Вернуть диспетчер Windows, сохранив Dispecher\n\
+                 Dispatcher-Setup.exe install   Установить Dispatcher и службу журнала без замены диспетчера задач\n\
+                 Dispatcher-Setup.exe replace   Установить службу журнала и выбрать Dispatcher вместо диспетчера Windows для всех пользователей\n\
+                 Dispatcher-Setup.exe restore   Вернуть диспетчер Windows, сохранив Dispatcher\n\
                  Dispatcher-Setup.exe remove-service   Удалить службу, сохранив журнал\n\
                  Dispatcher-Setup.exe status    Проверить службу и выбор диспетчера",
                 env!("CARGO_PKG_VERSION")

@@ -4,7 +4,7 @@
       "id": "ru",
       "name": "Русский",
       "strings": {
-        "title": "Диспетчер задач — Dispecher",
+        "title": "Диспетчер задач — Dispatcher",
         "tabs": [
           "Процессы",
           "Производительность",
@@ -210,7 +210,7 @@
       "id": "en",
       "name": "English",
       "strings": {
-        "title": "Task Manager — Dispecher",
+        "title": "Task Manager — Dispatcher",
         "tabs": [
           "Processes",
           "Performance",
