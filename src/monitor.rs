@@ -14,17 +14,20 @@ pub struct Snapshot {
     pub cores: usize,
     pub seconds: f32,
     pub metrics: [f32; 4],
-    pub startup: Vec<Startup>,
+    pub startup: Vec<crate::startup::StartupApp>,
     pub services: Vec<Service>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Service {
     pub name: String,
     pub display: String,
     pub pid: u32,
     pub state: ServiceState,
+    pub config: crate::control::Config,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ServiceState {
     Running,
     Stopped,
@@ -34,11 +37,13 @@ pub enum ServiceState {
     Transition,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Startup {
     pub name: String,
     pub personal: bool,
     pub source: &'static str,
     pub enabled: Option<bool>,
+    pub identity: u64,
 }
 
 pub struct Monitor {
@@ -46,6 +51,7 @@ pub struct Monitor {
     network: Networks,
     disk: Option<windows::Disk>,
     previous: Option<Instant>,
+    login: crate::startup::Catalog,
     versions: HashMap<PathBuf, (String, String)>,
 }
 
@@ -56,6 +62,7 @@ impl Default for Monitor {
             network: Networks::new_with_refreshed_list(),
             disk: windows::Disk::open(),
             previous: None,
+            login: Default::default(),
             versions: HashMap::new(),
         }
     }
@@ -110,7 +117,17 @@ impl Monitor {
         let root = std::env::var("SystemRoot")
             .unwrap_or_else(|_| r"C:\Windows".into())
             .to_lowercase();
+        let services = windows::services();
+        let recorder_pid = if services
+            .iter()
+            .any(|s| s.name == crate::metrics::NAME && s.pid != 0)
+        {
+            crate::metrics::recorder_pid()
+        } else {
+            None
+        };
         let mut processes = vec![];
+        let drives = windows::app::Drives::default();
         for (id, p) in self.system.processes() {
             let pid = id.as_u32();
             if pid == 0 {
@@ -126,25 +143,33 @@ impl Monitor {
             if info.started != 0 && info.started / 10_000_000 != p.start_time() + 11_644_473_600 {
                 continue;
             }
+            let display_image = if path.as_os_str().is_empty() {
+                drives.process_file(pid, &exe)
+            } else {
+                None
+            };
+            let image = display_image.as_ref().unwrap_or(&path);
             let (desc, company) = self
                 .versions
-                .entry(path.clone())
-                .or_insert_with(|| windows::version(&path));
-            let name = if pid == std::process::id() {
+                .entry(image.clone())
+                .or_insert_with(|| windows::version(image));
+            let recorder = recorder_pid == Some(pid);
+            let name = if recorder {
+                "Dispecher Metrics".into()
+            } else if pid == std::process::id() {
                 "Dispecher".into()
-            } else if desc.is_empty() {
-                exe.clone()
             } else {
-                desc.clone()
+                process_label(pid, &exe, desc, &services)
             };
             let disk = p.disk_usage();
             let mut process = Process {
                 pid,
                 started: info.started,
-                can_end: info.can_end,
+                can_end: info.can_end && !recorder,
                 exe,
                 name,
                 path,
+                display_image,
                 company: company.clone(),
                 window: visible.contains_key(&pid),
                 system: false,
@@ -176,10 +201,24 @@ impl Monitor {
                 .first()
                 .map(|cpu| cpu.brand().trim().to_owned())
                 .unwrap_or_default(),
-            services: windows::services(),
-            startup: startup(),
+            services,
+            startup: self.login.list(),
         }
     }
+}
+
+fn process_label(pid: u32, exe: &str, desc: &str, services: &[Service]) -> String {
+    if !desc.is_empty() {
+        return desc.into();
+    }
+    let mut hosted = services.iter().filter(|s| s.pid == pid);
+    if let Some(service) = hosted.next()
+        && hosted.next().is_none()
+        && !service.display.trim().is_empty()
+    {
+        return service.display.clone();
+    }
+    exe.into()
 }
 
 // Classification for display only. A matching name is insufficient if we know the path.
@@ -270,88 +309,32 @@ fn is_windows_component(root: &str, p: &Process) -> bool {
             || path.contains(r"\windowsapps\microsoft.sechealthui_"))
 }
 
-fn startup_state(value: Result<winreg::RegValue, std::io::ErrorKind>) -> Option<bool> {
-    // Missing override means the Run entry applies. A failed read is inconclusive.
-    match value {
-        Err(std::io::ErrorKind::NotFound) => Some(true),
-        Ok(v) if v.vtype == winreg::enums::REG_BINARY && v.bytes.len() == 12 => {
-            match v.bytes[..4] {
-                [3 | 7, 0, 0, 0] => Some(false),
-                [2 | 6, 0, 0, 0] => Some(true),
-                _ => None,
-            }
-        }
-        _ => None,
-    }
-}
-
-fn startup() -> Vec<Startup> {
-    use winreg::{
-        RegKey,
-        enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
-    };
-    let mut result = vec![];
-    for (root, dir, personal) in [
-        (HKEY_CURRENT_USER, "APPDATA", true),
-        (HKEY_LOCAL_MACHINE, "PROGRAMDATA", false),
-    ] {
-        let root = RegKey::predef(root);
-        for (key, approval) in [
-            (r"Software\Microsoft\Windows\CurrentVersion\Run", "Run"),
-            (
-                r"Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Run",
-                "Run32",
-            ),
-            ("", "StartupFolder"),
-        ] {
-            let approved = root
-                .open_subkey(format!(
-                    r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\{approval}"
-                ))
-                .map_err(|error| error.kind());
-            let mut add = |name: String| {
-                let state = startup_state(
-                    approved
-                        .as_ref()
-                        .map_err(|kind| *kind)
-                        .and_then(|k| k.get_raw_value(&name).map_err(|error| error.kind())),
-                );
-                result.push(Startup {
-                    name: name.trim_end_matches(".lnk").to_string(),
-                    personal,
-                    source: approval,
-                    enabled: state,
-                });
-            };
-            if key.is_empty() {
-                if let Some(folder) = std::env::var_os(dir)
-                    && let Ok(files) = std::fs::read_dir(
-                        PathBuf::from(folder)
-                            .join(r"Microsoft\Windows\Start Menu\Programs\Startup"),
-                    )
-                {
-                    for file in files.flatten() {
-                        let name = file.file_name().to_string_lossy().to_string();
-                        if !name.eq_ignore_ascii_case("desktop.ini") {
-                            add(name);
-                        }
-                    }
-                }
-            } else if let Ok(run) = root.open_subkey(key) {
-                for (name, _) in run.enum_values().flatten() {
-                    if !name.is_empty() {
-                        add(name);
-                    }
-                }
-            }
-        }
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unnamed_service_process_uses_only_an_unambiguous_display_name() {
+        let service = |name: &str| Service {
+            name: name.into(),
+            display: format!("{name} Service"),
+            pid: 113,
+            state: ServiceState::Running,
+            config: Default::default(),
+        };
+        let single = [service("Example")];
+        assert_eq!(
+            process_label(113, "agent.exe", "", &single),
+            "Example Service"
+        );
+        assert_eq!(process_label(114, "agent.exe", "", &single), "agent.exe");
+        assert_eq!(
+            process_label(113, "agent.exe", "Agent UI", &single),
+            "Agent UI"
+        );
+        let shared = [service("First"), service("Second")];
+        assert_eq!(process_label(113, "agent.exe", "", &shared), "agent.exe");
+    }
 
     #[test]
     fn windows_component_uses_directory_publisher_and_protected_names() {
@@ -454,7 +437,7 @@ mod tests {
             assert_eq!(
                 crate::language::Localization::test()
                     .text()
-                    .startup_status(startup_state(input)),
+                    .startup_status(crate::startup::startup_state(input)),
                 expected
             );
         }

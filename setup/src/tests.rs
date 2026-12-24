@@ -2,6 +2,9 @@ use super::*;
 use std::fs;
 use winreg::enums::{HKEY_CURRENT_USER, REG_DWORD};
 
+fn dispatch(verb: &str, machine: &RegKey, dir: &Path, admin: bool) -> io::Result<()> {
+    with_service(verb, machine, dir, admin, |_| Ok(()))
+}
 struct Sandbox {
     key: RegKey,
     name: String,
@@ -189,4 +192,61 @@ fn existing_files_are_never_overwritten_or_partially_activated() {
     fs::remove_file(extra).unwrap();
     replace(&s.key, &dir).unwrap();
     assert!(s.key.open_subkey("taskmgr.exe").is_ok());
+}
+
+#[test]
+fn recorder_is_required_before_activation_and_restore_leaves_it_alone() {
+    let s = Sandbox::new("log");
+    let (base, _) = s.key.create_subkey(BASE).unwrap();
+    let dir = s.dir.join("Dispecher");
+    for verb in ["install", "replace"] {
+        let result = with_service(verb, &s.key, &dir, true, |op| {
+            assert_eq!(verb, op);
+            verify_files(&dir).unwrap();
+            Err(io::Error::other("foreign service"))
+        });
+        assert!(result.is_err());
+        assert!(inspect(&base, &dir).unwrap() == State::Standard);
+    }
+    for verb in ["replace", "replace", "restore", "status", "remove-service"] {
+        let mut called = false;
+        with_service(verb, &s.key, &dir, true, |op| {
+            assert_eq!(op, verb);
+            called = true;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(called, verb != "restore");
+    }
+}
+#[test]
+fn recorder_name_alone_does_not_authorize_stop_or_start() {
+    use windows_service::service::ServiceType;
+    let valid = r#""C:\Program Files\Dispecher\dispecher.exe" --metrics-service"#;
+    let check = |p: &str, user: &str, typ| own_service(Path::new(p), Some(user.as_ref()), typ);
+    assert!(check(valid, "LocalSystem", ServiceType::OWN_PROCESS));
+    assert!(!check(valid, "user", ServiceType::OWN_PROCESS));
+    assert!(!check(valid, "LocalSystem", ServiceType::SHARE_PROCESS));
+    for wrong in [
+        valid.replace("Files", "Files (x86)"),
+        valid.replace("--metrics-service", ""),
+        format!("{valid} extra"),
+    ] {
+        assert!(!check(&wrong, "LocalSystem", ServiceType::OWN_PROCESS));
+    }
+}
+
+#[test]
+fn recorder_directory_never_adopts_an_existing_folder() {
+    let s = Sandbox::new("logdir");
+    let path = s.dir.join("Data");
+    fs::create_dir(&path).unwrap();
+    assert!(data_folder(&path, &s.key).is_err());
+    fs::remove_dir(&path).unwrap();
+    data_folder(&path, &s.key).unwrap();
+    assert!(path.is_dir());
+    data_folder(&path, &s.key).unwrap();
+    fs::rename(&path, s.dir.join("old")).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(data_folder(&path, &s.key).is_err());
 }

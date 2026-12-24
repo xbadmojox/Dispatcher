@@ -78,10 +78,13 @@ impl Cell {
 #[derive(Default)]
 struct Row {
     target: Option<Target>,
+    entry: Option<manage::Entry>,
     key: String,
     section: Option<Section>,
     cells: Vec<Cell>,
     tip: String,
+    icon: Option<PathBuf>,
+    suffix: String,
     nested: bool,
     expandable: bool,
     efficient: bool,
@@ -104,6 +107,12 @@ fn resources(
 }
 
 fn process_row(p: &Process, name: String, nested: bool) -> Row {
+    let details = format!("{} · PID {}\n{}", p.exe, p.pid, p.company);
+    let tip = if p.name == p.exe {
+        details.trim_end().to_owned()
+    } else {
+        format!("{}\n{}", p.name, details.trim_end())
+    };
     Row {
         key: format!("{}-{}", p.pid, p.started),
         target: Some(Target {
@@ -113,9 +122,13 @@ fn process_row(p: &Process, name: String, nested: bool) -> Row {
             path: p.path.clone(),
             name: p.name.clone(),
         }),
-        tip: format!("{} · PID {}\n{}", p.exe, p.pid, p.company)
-            .trim()
-            .to_owned(),
+        icon: Some(p.display_image.as_ref().unwrap_or(&p.path).clone()),
+        suffix: if nested {
+            format!(" · PID {}", p.pid)
+        } else {
+            String::new()
+        },
+        tip,
         cells: vec![Cell::text(name), Cell::text("")],
         nested,
         efficient: p.efficient,
@@ -157,7 +170,14 @@ fn process_rows(data: &Snapshot, view: &View, t: &Text) -> Vec<Row> {
                 }
             }
             row.expandable = many;
-            row.key = format!("{}:{}", p.exe, p.path.display());
+            if many {
+                row.suffix = format!(" ({})", g.members.len());
+            }
+            row.key = if p.recorder() {
+                format!("service:{}", p.pid)
+            } else {
+                format!("{}:{}", p.exe, p.path.display())
+            };
             row.cells
                 .extend(resources(g.cpu, g.memory, g.io, data.memory, g.network, t));
             row.efficient = g.members.iter().any(|m| m.efficient);
@@ -165,8 +185,7 @@ fn process_rows(data: &Snapshot, view: &View, t: &Text) -> Vec<Row> {
             list.push(row);
             if expanded {
                 for child in &g.members {
-                    let mut row =
-                        process_row(child, format!("{} · PID {}", child.exe, child.pid), true);
+                    let mut row = process_row(child, child.name.clone(), true);
                     row.cells.extend(resources(
                         child.cpu,
                         child.memory,
@@ -215,8 +234,16 @@ fn rows(app: &App) -> Vec<Row> {
         3 => data
             .startup
             .iter()
-            .filter(|e| matches(&e.name))
-            .map(|e| {
+            .filter(|app| {
+                matches(&app.title)
+                    || matches(&app.item.name)
+                    || app
+                        .path
+                        .file_name()
+                        .is_some_and(|s| matches(&s.to_string_lossy()))
+            })
+            .map(|app| {
+                let e = &app.item;
                 let scope = if e.personal { &t.personal } else { &t.shared };
                 let source = if e.source == "StartupFolder" {
                     &t.folder
@@ -225,8 +252,11 @@ fn rows(app: &App) -> Vec<Row> {
                 };
                 Row {
                     key: format!("{}|{}|{}", e.name, e.personal, e.source),
+                    entry: Some(manage::Entry::Login(e.clone())),
+                    icon: Some(app.path.clone()),
+                    tip: app.details(),
                     cells: vec![
-                        Cell::text(&e.name),
+                        Cell::text(&app.title),
                         Cell::text(format!("{scope} · {source}")),
                         Cell::text(t.startup_status(e.enabled)),
                     ],
@@ -264,6 +294,7 @@ fn rows(app: &App) -> Vec<Row> {
             })
             .map(|s| Row {
                 key: s.name.clone(),
+                entry: Some(manage::Entry::Service(s.clone())),
                 cells: vec![
                     Cell::text(&s.name),
                     Cell::value(
@@ -276,6 +307,7 @@ fn rows(app: &App) -> Vec<Row> {
                     ),
                     Cell::text(&s.display),
                     Cell::text(t.service_status(&s.state)),
+                    Cell::text(manage::mode_text(t, s.config.mode)),
                 ],
                 ..Default::default()
             })
@@ -300,7 +332,7 @@ struct Column {
 }
 
 fn columns(page: usize, area: Rect, t: &Text) -> Vec<Column> {
-    let width = area.width() - 8.;
+    let width = area.width();
     let defs: &[(&str, f32, bool)] = match page {
         0 => &[
             (&t.name, width * 0.302, false),
@@ -329,10 +361,11 @@ fn columns(page: usize, area: Rect, t: &Text) -> Vec<Column> {
             (&t.publisher, width * 0.275, false),
         ],
         _ => &[
-            (&t.name, width * 0.29, false),
-            ("PID", width * 0.10, true),
-            (&t.description, width * 0.425, false),
-            (&t.status, width * 0.185, false),
+            (&t.name, width * 0.235, false),
+            ("PID", width * 0.09, true),
+            (&t.description, width * 0.325, false),
+            (&t.status, width * 0.17, false),
+            (&t.start_type, width * 0.18, false),
         ],
     };
     let mut x = area.left();
@@ -480,7 +513,7 @@ impl App {
             }
             fill(
                 ui,
-                rect(r.left(), r.top(), r.width() + 8., r.height()),
+                rect(r.left(), r.top(), r.width() + SCROLL_SPACE, r.height()),
                 0,
                 if action.hovered() { HOVER } else { FRAME },
             );
@@ -498,7 +531,7 @@ impl App {
             }
             fill(
                 ui,
-                rect(r.left(), r.bottom() - 1., r.width() + 8., 1.),
+                rect(r.left(), r.bottom() - 1., r.width() + SCROLL_SPACE, 1.),
                 0,
                 DIVIDER,
             );
@@ -510,14 +543,21 @@ impl App {
             Id::new(("row", self.view.current, &row.key)),
             Sense::click(),
         );
-        let context_click = action.secondary_clicked() && row.target.is_some();
+        let context_click =
+            action.secondary_clicked() && (row.target.is_some() || row.entry.is_some());
         if action.clicked() || context_click {
             self.view.selected.clone_from(&row.key);
             self.selection.clone_from(&row.target);
+            self.management.selected.clone_from(&row.entry);
+            self.management.menu = None;
             self.process_menu = None;
             if context_click {
                 self.more = false;
-                self.process_menu = action.interact_pointer_pos();
+                if row.entry.is_some() {
+                    self.management.menu = action.interact_pointer_pos();
+                } else {
+                    self.process_menu = action.interact_pointer_pos();
+                }
                 ui.ctx().request_repaint();
             } else if row.expandable
                 && (action.double_clicked()
@@ -534,7 +574,12 @@ impl App {
                 fill(ui, rect(x, r.top(), 4., r.height()), 1, ACCENT);
             }
         }
-        fill(ui, rect(x, r.bottom() - 1., r.width() + 8., 1.), 0, DIVIDER);
+        fill(
+            ui,
+            rect(x, r.bottom() - 1., r.width() + SCROLL_SPACE, 1.),
+            0,
+            DIVIDER,
+        );
         let mut tip = row.tip.clone();
         let pointer = ui.input(|i| i.pointer.hover_pos());
         for (i, (cell, col)) in row.cells.iter().zip(cols).enumerate() {
@@ -606,23 +651,22 @@ impl App {
                     }
                     offset = if row.nested { 68. } else { 42. };
                 }
-                if let Some(target) = &row.target {
-                    self.draw_icon(ui, &target.path, rect(x + offset, cy - 10., 20., 20.));
+                if let Some(path) = &row.icon {
+                    self.draw_icon(ui, path, rect(x + offset, cy - 10., 20., 20.));
                     offset += 30.;
                 }
                 bounds.min.x = x + offset;
-                if row.expandable
-                    && let Some(target) = &row.target
-                {
-                    // Reserve space for the count even when the name needs an ellipsis.
+                if !row.suffix.is_empty() {
+                    // Ellipsize only the label. Keep the PID or group size intact.
                     let font = FontId::proportional(14.);
-                    let suffix = format!(" ({})", target.instances.len());
-                    let count = ui.painter().layout_no_wrap(suffix, font.clone(), TEXT);
-                    bounds.max.x -= count.size().x;
+                    let suffix =
+                        ui.painter()
+                            .layout_no_wrap(row.suffix.clone(), font.clone(), TEXT);
+                    bounds.max.x -= suffix.size().x;
                     let name = ui.painter().layout_no_wrap(cell.text.clone(), font, TEXT);
                     let end = bounds.left() + name.size().x.min(bounds.width());
-                    let at = LEFT.anchor_size(pos2(end, cy), count.size());
-                    ui.painter().galley(at.min, count, TEXT);
+                    let at = LEFT.anchor_size(pos2(end, cy), suffix.size());
+                    ui.painter().galley(at.min, suffix, TEXT);
                 }
             }
             if processes && i == 1 && row.efficient {
@@ -642,8 +686,19 @@ impl App {
                 bounds,
                 &cell.text,
                 col.numeric,
-                if cell.text == "—" { SUB } else { TEXT },
+                if cell.text == "—" {
+                    SUB
+                } else if self.view.current == 3 && i == 2 {
+                    if cell.text == self.locale.text().enabled {
+                        ACCENT
+                    } else {
+                        SUB
+                    }
+                } else {
+                    TEXT
+                },
             ) && pointer.is_some_and(|p| area.contains(p))
+                && (i != 0 || tip.is_empty())
             {
                 tip = cell.text.clone();
             }
@@ -652,15 +707,31 @@ impl App {
             ui.painter()
                 .rect_stroke(r, 0, Stroke::new(1_f32, ACCENT), StrokeKind::Inside);
         }
-        if !tip.is_empty() && self.process_menu.is_none() && self.confirmation.is_none() {
+        if !tip.is_empty()
+            && self.process_menu.is_none()
+            && self.confirmation.is_none()
+            && self.management.menu.is_none()
+            && self.management.confirm.is_none()
+        {
             action.on_hover_text(tip);
         }
     }
 
     pub(super) fn table(&mut self, ui: &mut Ui, area: Rect) {
-        let cols = columns(self.view.current, area, self.locale.text());
+        let mut content = area;
+        content.max.x -= SCROLL_SPACE + RESIZE_EDGE;
+        let cols = columns(self.view.current, content, self.locale.text());
         self.headers(ui, &cols, area);
         let rows = rows(self);
+        if let Some(entry) = &self.management.selected
+            && !rows
+                .iter()
+                .any(|r| r.key == self.view.selected && r.entry.as_ref() == Some(entry))
+        {
+            self.view.selected.clear();
+            self.management.selected = None;
+            self.management.menu = None;
+        }
         if let Some(selected) = &self.selection {
             let current = rows
                 .iter()
@@ -678,7 +749,7 @@ impl App {
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect(
             area.left(),
             top,
-            area.width(),
+            area.width() - RESIZE_EDGE,
             area.bottom() - top,
         )));
         child.set_clip_rect(child.max_rect());
@@ -730,13 +801,18 @@ mod tests {
             pid: 1,
             display: "Служба".into(),
             state: crate::monitor::ServiceState::Running,
+            config: crate::control::Config::default(),
         }];
-        app.data.startup = vec![crate::monitor::Startup {
-            name: "Браузер".into(),
-            personal: true,
-            source: "StartupFolder",
-            enabled: Some(true),
-        }];
+        app.data.startup = vec![
+            crate::monitor::Startup {
+                name: "Браузер".into(),
+                personal: true,
+                source: "StartupFolder",
+                identity: 0,
+                enabled: Some(true),
+            }
+            .into(),
+        ];
         let table = rows(&app);
         assert_eq!(table[1].cells[5].text, "1,2 Мбит/с");
         app.locale.current = app.locale.test_index("en");
@@ -752,6 +828,47 @@ mod tests {
         assert_eq!(table[0].cells[1].text, "Current user · Folder");
         assert_eq!(table[0].cells[2].text, "Enabled");
     }
+    #[test]
+    fn expanded_process_keeps_the_app_name_pid_and_searchable_executable() {
+        let mut app = App::new(&Context::default(), Localization::test());
+        app.data.processes = [15228, 10592]
+            .into_iter()
+            .map(|pid| Process {
+                pid,
+                exe: "kpm.exe".into(),
+                display_image: Some(r"C:\Apps\kpm.exe".into()),
+                name: "Kaspersky Password Manager".into(),
+                ..Default::default()
+            })
+            .collect();
+        app.view.query = "KPM.exe".to_owned();
+        app.view.toggle(&rows(&app)[1].key);
+        let table = rows(&app);
+        assert_eq!(table[2].cells[0].text, "Kaspersky Password Manager");
+        assert_eq!(table[2].suffix, " · PID 10592");
+        assert_eq!(table[1].suffix, " (2)");
+        assert!(table[2].tip.contains("kpm.exe") && table[2].tip.contains("10592"));
+        assert_eq!(
+            table[2].icon.as_deref(),
+            Some(Path::new(r"C:\Apps\kpm.exe"))
+        );
+        assert!(
+            table[2]
+                .target
+                .as_ref()
+                .unwrap()
+                .path
+                .as_os_str()
+                .is_empty()
+        );
+        app.view.open(4);
+        assert_eq!(rows(&app)[0].cells[0].text, "kpm.exe");
+        for process in &mut app.data.processes {
+            process.name = "kpm.exe".into();
+        }
+        assert_eq!(rows(&app)[0].tip.matches("kpm.exe").count(), 1);
+    }
+
     #[test]
     fn actions_use_filtered_group_or_just_the_selected_pid_and_reject_replacements() {
         let process = |pid| Process {
@@ -787,6 +904,23 @@ mod tests {
         let rows = process_rows(&data, &view, Localization::test().text());
         assert!(!rows[1].target.as_ref().unwrap().can_end);
         assert!(rows[2].target.as_ref().unwrap().can_end);
+    }
+
+    #[test]
+    fn recorder_is_not_a_child_of_the_gui() {
+        let mut data = Snapshot::default();
+        for (pid, name) in [(12, "Dispecher"), (13, "Dispecher Metrics")] {
+            data.processes.push(Process {
+                pid,
+                name: name.into(),
+                exe: "dispecher.exe".into(),
+                window: pid == 12,
+                ..Default::default()
+            });
+        }
+        let rows = process_rows(&data, &View::default(), Localization::test().text());
+        assert_eq!(rows.len(), 4);
+        assert_ne!(rows[1].key, rows[3].key);
     }
 
     #[test]

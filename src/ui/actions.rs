@@ -21,7 +21,7 @@ impl Target {
         self.instances == other.instances
     }
 }
-const DANGER: Color32 = Color32::from_rgb(255, 143, 138);
+pub(super) const DANGER: Color32 = Color32::from_rgb(255, 143, 138);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Action {
@@ -37,7 +37,9 @@ enum Action {
 
 impl App {
     pub(super) fn end_button(&mut self, ui: &Ui, r: Rect, size: f32) {
-        let enabled = self.selection.as_ref().is_some_and(|t| t.can_end) && !self.ending;
+        let enabled = self.selection.as_ref().is_some_and(|t| t.can_end)
+            && !self.ending
+            && !self.management.busy;
         let color = if enabled { DANGER } else { FAINT };
         if enabled {
             if button(ui, "stop", r).clicked() {
@@ -45,7 +47,9 @@ impl App {
             }
         } else {
             let t = self.locale.text();
-            let reason = if self.ending {
+            let reason = if self.management.busy {
+                t.applying.as_str()
+            } else if self.ending {
                 t.end_wait.as_str()
             } else if self.selection.is_some() {
                 t.end_unavailable.as_str()
@@ -85,7 +89,7 @@ impl App {
         if let Some(target) = self
             .selection
             .as_ref()
-            .filter(|t| t.can_end && !self.ending)
+            .filter(|t| t.can_end && !self.ending && !self.management.busy)
         {
             self.process_menu = None;
             self.more = false;
@@ -167,7 +171,7 @@ fn menu(ctx: &Context, anchor: Pos2, target: &Target, app: &App) -> (Option<Acti
             .services
             .iter()
             .any(|s| s.pid == target.instances[0].pid);
-    let ending = app.ending;
+    let ending = app.ending || app.management.busy;
     let mut items = vec![];
     if target.instances.len() > 1 {
         let (icon, name) = if expanded {
@@ -432,17 +436,7 @@ mod tests {
 
     impl Screen {
         fn labels(&mut self) -> Vec<String> {
-            self.frame(vec![])
-                .shapes
-                .into_iter()
-                .filter_map(|s| {
-                    if let Shape::Text(t) = s.shape {
-                        Some(t.galley.text().to_owned())
-                    } else {
-                        None
-                    }
-                })
-                .collect()
+            painted(self.frame(vec![]))
         }
         fn new() -> Self {
             let ctx = Context::default();
@@ -506,6 +500,832 @@ mod tests {
     }
 
     #[test]
+    fn update_response_shows_retry_or_opens_only_the_known_release_page() {
+        use crate::ui::release::Check;
+        let mut screen = Screen::new();
+        screen.app.view.open(6);
+        for result in [Err(()), Ok(None), Ok(Some("v0.9.9".to_string()))] {
+            let (send, recv) = mpsc::channel();
+            screen.app.update = Check::Waiting(recv);
+            screen.frame(vec![]);
+            screen.press("check-updates");
+            send.send(result.clone())
+                .expect("busy button must not replace the first check");
+            screen.app.update.poll();
+            let labels = screen.labels().join(" ");
+            match result {
+                Err(()) => assert!(
+                    labels.contains("Не удалось проверить")
+                        && labels.contains("Проверить обновления")
+                ),
+                Ok(None) => assert!(labels.contains("Обновлений нет")),
+                Ok(Some(_)) => {
+                    assert!(labels.contains("v0.9.9"));
+                    // egui emits an output command. The headless test never starts a browser.
+                    let out = screen.press("open-release");
+                    assert!(out.platform_output.commands.iter().any(|c|matches!(c, OutputCommand::OpenUrl(url) if url.url=="https://github.com/xbadmojox/Dispatcher/releases/tag/v0.9.9")));
+                }
+            }
+        }
+    }
+
+    fn painted(out: FullOutput) -> Vec<String> {
+        out.shapes
+            .into_iter()
+            .filter_map(|s| {
+                if let Shape::Text(t) = s.shape {
+                    Some(t.galley.text().to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn app_picker(keys: &[&str], snapshot: Snapshot) -> Screen {
+        let mut screen = Screen::new();
+        screen.app.view.open(7);
+        screen.app.apply_sample(Sample {
+            snapshot,
+            action_result: None,
+        });
+        // Only the history remains after closing these applications.
+        screen.app.apply_sample(Sample {
+            snapshot: Snapshot::default(),
+            action_result: None,
+        });
+        let stats = [crate::metrics::Stat::default(); 4];
+        screen.app.log.seed(
+            crate::metrics::Series {
+                timeline: Default::default(),
+                start: 172804,
+                step: 1,
+                period: 172804..=172805,
+                recorded: 2,
+                total: stats,
+                points: vec![stats; 2],
+                apps: keys.iter().map(|&s| (s.to_owned(), stats)).collect(),
+            },
+            "",
+            0,
+        );
+        screen.frame(vec![]);
+        screen.press("log-app");
+        screen
+    }
+
+    #[test]
+    fn picker_remembers_unambiguous_names_and_keeps_exe_as_identity() {
+        let process = |exe: &str, name: &str| Process {
+            exe: exe.into(),
+            name: name.into(),
+            ..Default::default()
+        };
+        let login = |key: &str, source, exe: &str| {
+            let mut item = crate::startup::StartupApp::from(crate::monitor::Startup {
+                name: key.into(),
+                source,
+                personal: true,
+                identity: 2,
+                enabled: Some(true),
+            });
+            item.path = exe.into();
+            item
+        };
+        let mut resolved = login("Kaspersky Password Manager", "Run32", "KPM.exe");
+        resolved.title = "Kaspersky Password Manager".into();
+        resolved.has_file_title = true;
+        let shortcut = login("Отчёт.lnk", "StartupFolder", "report.exe");
+        let mut screen = app_picker(
+            &[
+                "calc.exe",
+                "host.exe",
+                "kpm.exe",
+                "raw.exe",
+                "missing.exe",
+                "report.exe",
+            ],
+            Snapshot {
+                processes: vec![
+                    process("CALC.EXE", "Калькулятор"),
+                    process("calc.exe", "Калькулятор"),
+                    process("host.exe", "One"),
+                    process("host.exe", "Two"),
+                    process("raw.exe", "Raw.EXE"),
+                ],
+                startup: vec![resolved, shortcut],
+                ..Default::default()
+            },
+        );
+        let labels = screen.labels();
+        for expected in [
+            "Калькулятор — calc.exe",
+            "host.exe",
+            "Kaspersky Password Manager — kpm.exe",
+            "raw.exe",
+            "missing.exe",
+            "report.exe",
+        ] {
+            assert_eq!(
+                labels.iter().filter(|s| *s == expected).count(),
+                1,
+                "{expected} in {labels:?}"
+            );
+        }
+        let row = screen
+            .ctx
+            .read_response(Id::new(("log-item", "calc.exe")))
+            .unwrap();
+        screen.click(row.rect.center(), PointerButton::Primary);
+        assert!(!Popup::is_any_open(&screen.ctx));
+        assert!(
+            screen
+                .labels()
+                .iter()
+                .any(|s| s == "Калькулятор — calc.exe")
+        );
+        // A later conflict must update the label of the selected EXE.
+        screen.app.apply_sample(Sample {
+            snapshot: Snapshot {
+                processes: vec![process("calc.exe", "Other calculator")],
+                ..Default::default()
+            },
+            action_result: None,
+        });
+        assert!(screen.labels().iter().any(|s| s == "calc.exe"));
+    }
+
+    #[test]
+    fn picker_filters_by_either_name_and_clears_an_empty_result_without_closing() {
+        let mut screen = app_picker(
+            &["calc.exe", "other.exe"],
+            Snapshot {
+                processes: vec![Process {
+                    exe: "calc.exe".into(),
+                    name: "Калькулятор".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        );
+        for query in ["  КУЛЯтор ", "CaLc.EXE"] {
+            screen.frame(vec![Event::Text(query.into())]);
+            let rows = screen.labels();
+            assert!(
+                rows.iter().any(|s| s == "Калькулятор — calc.exe"),
+                "{rows:?}"
+            );
+            assert!(!rows.iter().any(|s| s == "other.exe"));
+            // Only the closed field behind the popup still shows the current selection.
+            assert_eq!(rows.iter().filter(|s| *s == "Весь компьютер").count(), 1);
+            screen.frame(vec![Event::Text("xyz".into())]);
+            assert!(screen.labels().iter().any(|s| s == "Ничего не найдено"));
+            screen.press("clear-log-search");
+            assert!(screen.labels().iter().any(|s| s == "other.exe"));
+        }
+        screen.frame(vec![Event::Text("other".into())]);
+        screen.click(pos2(735., 450.), PointerButton::Primary);
+        assert!(!Popup::is_any_open(&screen.ctx));
+        screen.press("log-app");
+        assert!(
+            screen
+                .labels()
+                .iter()
+                .any(|s| s == "Калькулятор — calc.exe")
+        );
+    }
+
+    #[test]
+    fn picker_keeps_search_and_at_least_eight_full_rows_visible() {
+        let mut screen = app_picker(
+            &[
+                "a.exe", "b.exe", "c.exe", "d.exe", "e.exe", "f.exe", "g.exe", "h.exe", "i.exe",
+                "j.exe", "k.exe", "l.exe",
+            ],
+            Snapshot::default(),
+        );
+        screen.labels();
+        let row = screen
+            .ctx
+            .read_response(Id::new(("log-item", "g.exe")))
+            .expect("eighth visible row");
+        assert!(
+            row.interact_rect.height() >= 34. && row.interact_rect.width() >= 480.,
+            "{row:?}"
+        );
+        let query = screen
+            .ctx
+            .read_response(
+                screen
+                    .ctx
+                    .memory(|m| m.focused())
+                    .expect("search takes focus"),
+            )
+            .unwrap();
+        assert!(
+            query.interact_rect.height() >= 36. && query.interact_rect.width() >= 440.,
+            "{query:?}"
+        );
+        screen.click(query.rect.center(), PointerButton::Primary);
+        assert!(Popup::is_any_open(&screen.ctx));
+    }
+
+    #[test]
+    fn power_bands_keep_the_actual_duration_and_leave_other_metrics_accessible() {
+        use crate::metrics::{
+            Series, Stat, Timeline,
+            power::{Kind, Span},
+        };
+        let mut screen = Screen::new();
+        screen.app.view.open(7);
+        let sample = [Stat {
+            sum: 2840,
+            count: 1,
+            peak: 2840,
+        }; 4];
+        let mut points = vec![[Stat::default(); 4]; 101];
+        points[78] = sample;
+        let timeline = Timeline {
+            observed: Some(0..=180059),
+            events: vec![
+                Span {
+                    kind: Kind::Sleep,
+                    start: 169139,
+                    end: 175200,
+                },
+                Span {
+                    kind: Kind::Restart,
+                    start: 177480,
+                    end: 177482,
+                },
+                Span {
+                    kind: Kind::Unexpected,
+                    start: 178200,
+                    end: 178200,
+                },
+                Span {
+                    kind: Kind::Restart,
+                    start: 178843,
+                    end: 178847,
+                },
+                Span {
+                    kind: Kind::Unexpected,
+                    start: 178850,
+                    end: 178850,
+                },
+            ],
+        };
+        screen.app.log.seed(
+            Series {
+                start: 172800,
+                step: 60,
+                period: 172800..=178859,
+                recorded: 1,
+                total: [Stat {
+                    sum: 3100,
+                    peak: 3100,
+                    count: 1,
+                }; 4],
+                apps: Default::default(),
+                points,
+                timeline,
+            },
+            "demo.exe",
+            2,
+        );
+        screen.frame(vec![]);
+        let r = screen.ctx.read_response(Id::new("log-plot")).unwrap().rect;
+        let inspect = |screen: &mut Screen, x, y| {
+            let at = pos2(r.left() + r.width() * x, r.top() + y);
+            painted(screen.frame(vec![Event::PointerMoved(at)]))
+        };
+        let nap = inspect(&mut screen, 0.2, 90.);
+        for text in ["Спящий режим", "Начало", "Окончание", "1 ч 41 мин 1 с"]
+        {
+            assert!(nap.iter().any(|s| s == text), "{text} in {nap:?}");
+        }
+        let missing = inspect(&mut screen, 0.6, 90.);
+        assert!(missing.iter().any(|s| s == "Нет данных"));
+        let normal = inspect(&mut screen, 0.77515, 90.);
+        assert!(normal.iter().any(|s| s == "28,4%"));
+        let restart = inspect(&mut screen, 0.77515, 7.);
+        assert!(restart.iter().any(|s| s == "Перезагрузка"));
+        assert!(restart.iter().any(|s| s == "2 с"));
+        screen.app.locale.current = screen.app.locale.test_index("en");
+        let fault = inspect(&mut screen, 0.9, 8.);
+        assert!(fault.iter().any(|s| s == "Unexpected shutdown"));
+        assert!(!fault.iter().any(|s| s == "Duration"));
+        // Both final events fit into the same few screen pixels on a long chart.
+        let mut edge = vec![];
+        for dy in [11., 33.] {
+            edge.extend(inspect(&mut screen, 1. - 10. / r.width(), dy));
+        }
+        assert!(edge.iter().any(|s| s == "Restart") && edge.iter().any(|s| s == "4 s"));
+        assert!(
+            edge.iter().any(|s| s == "Unexpected shutdown"),
+            "second marker must also be reachable"
+        );
+    }
+
+    #[test]
+    fn chart_hover_tracks_time_all_counters_gaps_and_grouped_peaks_immediately() {
+        use crate::metrics::{Series, Stat};
+        let mut screen = Screen::new();
+        screen.app.view.open(7);
+        let sample = |sum| Stat {
+            count: 1,
+            sum,
+            peak: sum,
+        };
+        let first = [4230, 64 << 20, 1800, 250000].map(sample);
+        let last = [1260, 18 << 20, 8 << 20, 500000].map(sample);
+        for (app, range, step) in [("", 0, 1), ("demo.exe", 1, 10)] {
+            let mut end = last;
+            if step > 1 {
+                end[0] = Stat {
+                    count: 2,
+                    sum: 2520,
+                    peak: 2410,
+                };
+                end[3] = Stat::default();
+            }
+            screen.app.log.seed(
+                Series {
+                    timeline: Default::default(),
+                    start: 172804,
+                    period: 172804..=172804 + 3 * step - 1,
+                    step,
+                    recorded: 3,
+                    apps: Default::default(),
+                    total: [sample(100); 4],
+                    points: vec![first, [Stat::default(); 4], end],
+                },
+                app,
+                range,
+            );
+            screen.frame(vec![]);
+            let r = screen.ctx.read_response(Id::new("log-plot")).unwrap().rect;
+            let mut at = |p| painted(screen.frame(vec![Event::PointerMoved(p)]));
+            if app.is_empty() {
+                let left = at(r.left_center() + vec2(1., 0.));
+                for expected in ["42,3%", "64,0 МБ", "18,0%", "2,0 Мбит/с"] {
+                    assert!(left.iter().any(|s| s == expected), "{expected} in {left:?}");
+                }
+                assert!(left.iter().any(|s| s.len() > 8 && s.ends_with(":04")));
+                let middle = at(r.center());
+                assert_eq!(middle.iter().filter(|s| *s == "—").count(), 4);
+                assert!(!middle.iter().any(|s| s == "42,3%"));
+                // The picker can shrink below the pointer while filtering. Don't
+                // attribute a reading from the previous chart to the result.
+                screen.press("log-app");
+                assert!(Popup::is_any_open(&screen.ctx));
+                let behind = painted(
+                    screen.frame(vec![Event::PointerMoved(r.left_center() + vec2(1., 0.))]),
+                );
+                assert!(!behind.iter().any(|s| s == "42,3%"));
+                screen.press("log-app");
+            } else {
+                let right = at(r.right_bottom() - vec2(1., 1.));
+                for expected in ["12,6%", "24,1%", "18,0 МБ", "8,0 МБ/с", "—"] {
+                    assert!(
+                        right.iter().any(|s| s == expected),
+                        "{expected} in {right:?}"
+                    );
+                }
+                assert!(
+                    right
+                        .iter()
+                        .any(|s| s.contains(":24") && s.ends_with(":33"))
+                );
+                assert!(!at(r.max + vec2(8., 8.)).iter().any(|s| s == "24,1%"));
+            }
+        }
+    }
+
+    #[test]
+    fn details_scrollbar_widens_and_dragging_outer_lane_scrolls_without_selecting() {
+        let mut screen = Screen::new();
+        screen.app.view.open(4);
+        screen.app.data.processes = (1..=70)
+            .map(|pid| Process {
+                pid,
+                exe: format!("demo-{pid:03}.exe"),
+                ..Default::default()
+            })
+            .collect();
+        let mut handle = |pointer: Pos2| {
+            screen.frame(vec![Event::PointerMoved(pointer)]);
+            for _ in 0..15 {
+                screen.frame(vec![]);
+            }
+            screen
+                .frame(vec![])
+                .shapes
+                .into_iter()
+                .find_map(|s| match s.shape {
+                    Shape::Rect(shape)
+                        if shape.rect.right() >= 950.
+                            && shape.rect.width() <= 22.
+                            && (32.0..90.).contains(&shape.rect.height()) =>
+                    {
+                        Some(shape.rect)
+                    }
+                    _ => None,
+                })
+        };
+        let idle = handle(pos2(40., 40.));
+        let press = pos2(942., 205.);
+        let hot = handle(press);
+        assert!(idle.is_some_and(|r| r.width() >= 9.), "idle: {idle:?}");
+        assert!(hot.unwrap().width() > idle.unwrap().width());
+        assert!(
+            hot.is_some_and(|r| r.width() >= 16. && r.contains(press) && r.right() <= 956.),
+            "hover: {hot:?}"
+        );
+        assert!(screen.labels().iter().any(|s| s == "demo-001.exe"));
+        let drag = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        let end = pos2(942., 539.);
+        screen.frame(vec![drag(press, true)]);
+        screen.frame(vec![Event::PointerMoved(end)]);
+        screen.frame(vec![drag(end, false)]);
+        let labels = screen.labels();
+        assert!(labels.iter().any(|s| s == "demo-070.exe"), "{labels:?}");
+        assert!(screen.app.view.selected.is_empty());
+    }
+
+    #[test]
+    fn ranking_opens_available_chart_when_sorted_counter_is_missing() {
+        use crate::metrics::{Series, Stat};
+        let mut screen = Screen::new();
+        screen.app.view.open(7);
+        let mut stats = [Stat {
+            sum: 1540,
+            peak: 1540,
+            count: 1,
+        }; 4];
+        stats[3] = Stat::default();
+        let data = || Series {
+            timeline: Default::default(),
+            start: 172804,
+            step: 1,
+            period: 172804..=172805,
+            recorded: 1,
+            total: stats,
+            points: vec![stats, [Stat::default(); 4]],
+            apps: [("writer.exe".to_string(), stats)].into(),
+        };
+        screen.app.log.seed(data(), "", 0);
+        screen.frame(vec![]);
+        screen.press("top-apps");
+        for id in [
+            Id::new(("rank-sort", 3usize)),
+            Id::new(("rank-app", "writer.exe")),
+        ] {
+            let r = screen.ctx.read_response(id).unwrap().rect;
+            screen.click(r.center(), PointerButton::Primary);
+        }
+        assert!(screen.labels().iter().any(|s| s == "writer.exe"));
+        screen.app.log.seed(data(), "writer.exe", 0);
+        let labels = screen.labels();
+        assert!(
+            labels
+                .iter()
+                .any(|s| s.contains("ЦП") && s.contains("15,4%")),
+            "{labels:?}"
+        );
+        let plot = screen.ctx.read_response(Id::new("log-plot")).unwrap().rect;
+        let labels =
+            painted(screen.frame(vec![Event::PointerMoved(plot.left_center() + vec2(1., 0.))]));
+        assert_eq!(
+            labels.iter().filter(|s| *s == "—").count(),
+            2,
+            "network card and tooltip"
+        );
+    }
+
+    #[test]
+    fn top_apps_orders_period_load_peaks_and_unknowns_then_opens_the_same_range() {
+        use crate::metrics::{Series, Stat};
+        let mut screen = Screen::new();
+        screen.app.view.open(7);
+        let stats = |count: u32, cpu: u64, mb: u64, disk: u64, net: u64| {
+            [cpu, mb << 20, disk << 20, net * 125000].map(|n| Stat {
+                count,
+                sum: n * u64::from(count),
+                peak: n,
+            })
+        };
+        let mut steady = stats(10, 1800, 90, 3, 4);
+        steady[0].peak = 9800;
+        let short = stats(1, 9300, 1500, 2, 0);
+        let mut writer = stats(10, 300, 90, 15, 2);
+        writer[3] = Stat::default();
+        let other = stats(10, 0, 50, 0, 8);
+        screen.app.log.seed(
+            Series {
+                timeline: Default::default(),
+                start: 172804,
+                period: 172804..=173103,
+                step: 300,
+                recorded: 10,
+                apps: [
+                    ("a.exe", short),
+                    ("b.exe", steady),
+                    ("c.exe", writer),
+                    ("d.exe", other),
+                ]
+                .into_iter()
+                .map(|(n, v)| (n.to_owned(), v))
+                .collect(),
+                total: [Stat::default(); 4],
+                points: vec![],
+            },
+            "gone.exe",
+            2,
+        );
+        assert!(screen.labels().iter().any(|s| s == "Топ приложений"));
+        screen.press("top-apps");
+        let order = |s: &mut Screen| {
+            s.labels()
+                .into_iter()
+                .filter(|v| v.ends_with(".exe"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(order(&mut screen), ["b.exe", "a.exe", "c.exe", "d.exe"]);
+        assert!(screen.labels().iter().any(|s| s == "9,3%"));
+        let click = |s: &mut Screen, id| {
+            let r = s.ctx.read_response(id).unwrap().rect;
+            s.click(r.center(), PointerButton::Primary);
+        };
+        for (i, expected) in [
+            (1usize, ["a.exe", "b.exe", "c.exe", "d.exe"]),
+            (2, ["c.exe", "b.exe", "a.exe", "d.exe"]),
+            (3, ["d.exe", "b.exe", "a.exe", "c.exe"]),
+            (3, ["a.exe", "b.exe", "d.exe", "c.exe"]),
+            (0, ["b.exe", "a.exe", "c.exe", "d.exe"]),
+        ] {
+            click(&mut screen, Id::new(("rank-sort", i)));
+            assert_eq!(order(&mut screen), expected);
+        }
+        screen.press("rank-peak");
+        assert_eq!(order(&mut screen), ["b.exe", "a.exe", "c.exe", "d.exe"]);
+        assert!(screen.labels().iter().any(|s| s == "98,0%"));
+        assert!(screen.labels().iter().any(|s| s == "93,0%"));
+        click(&mut screen, Id::new(("rank-sort", 2usize)));
+        click(&mut screen, Id::new(("rank-app", "c.exe")));
+        assert_eq!(screen.app.log.metric, 2);
+        assert!(screen.labels().iter().any(|s| s == "c.exe"));
+        assert_eq!(screen.app.log.selected_range(), 2);
+        screen.app.locale.current = screen.app.locale.test_index("en");
+        assert!(screen.labels().iter().any(|s| s == "Top apps"));
+        screen.press("top-apps");
+        screen.press("rank-back");
+        assert!(screen.labels().iter().any(|s| s == "c.exe"));
+    }
+
+    #[test]
+    fn analytics_has_its_own_refresh_and_selectable_metrics() {
+        let mut screen = Screen::new();
+        screen.app.view.open(7);
+        let labels = screen.labels().join(" ");
+        assert!(!labels.contains("приостановлено"), "{labels}");
+        assert!(labels.contains("15 с"));
+        for i in 0usize..4 {
+            let r = screen.ctx.read_response(Id::new(("chart", i))).unwrap();
+            screen.click(r.rect.center(), PointerButton::Primary);
+            assert_eq!(screen.app.log.metric, i);
+        }
+    }
+
+    #[test]
+    fn recorder_settings_and_analytics_in_both_languages_while_paused() {
+        let mut screen = Screen::new();
+        for (lang, heading, period, tab, whole) in [
+            (
+                "ru",
+                "Журнал нагрузки",
+                "30 дней",
+                "Аналитика",
+                "Весь компьютер",
+            ),
+            (
+                "en",
+                "Resource log",
+                "30 days",
+                "Analytics",
+                "Whole computer",
+            ),
+        ] {
+            screen.app.locale.current = screen.app.locale.test_index(lang);
+            screen.app.view.open(6);
+            let labels = screen.labels().join(" ");
+            assert!(
+                labels.contains(heading) && labels.contains(period),
+                "{labels}"
+            );
+            assert!(labels.contains(tab));
+            screen.app.view.open(7);
+            let labels = screen.labels().join(" ");
+            assert!(
+                labels.contains(whole) && labels.contains(period),
+                "{labels}"
+            );
+        }
+    }
+
+    #[test]
+    fn settings_exposes_release_check_in_both_languages_while_paused() {
+        let mut screen = Screen::new();
+        screen.app.view.open(6);
+        for (locale, expected) in [("ru", "Проверить обновления"), ("en", "Check for updates")]
+        {
+            screen.app.locale.current = screen.app.locale.test_index(locale);
+            let labels = screen.labels();
+            assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+            assert!(
+                labels
+                    .iter()
+                    .any(|label| label.contains(env!("CARGO_PKG_VERSION")))
+            );
+        }
+    }
+
+    #[test]
+    fn startup_finds_full_name_key_and_exe_and_shows_the_icon_and_original_selection() {
+        let mut screen = Screen::new();
+        screen.app.view.open(3);
+        screen.app.data.processes.push(Process::default());
+        let path = std::env::current_exe().unwrap();
+        let texture = screen.ctx.load_texture(
+            "startup-test-icon",
+            ColorImage::filled([20, 20], Color32::BLUE),
+            TextureOptions::LINEAR,
+        );
+        let id = texture.id();
+        screen.app.icons.insert(path.clone(), Some(texture));
+        screen.app.data.startup.push(crate::startup::StartupApp {
+            has_file_title: true,
+            title: "Kaspersky Password Manager".into(),
+            item: crate::monitor::Startup {
+                name: "kpm".into(),
+                personal: true,
+                source: "Run",
+                identity: 42,
+                enabled: Some(true),
+            },
+            path: path.clone(),
+        });
+        screen.app.view.query = "no-such-app".into();
+        assert!(
+            !screen
+                .labels()
+                .iter()
+                .any(|label| label == "Kaspersky Password Manager")
+        );
+        for query in [
+            "kpm",
+            "pAssWord",
+            path.file_name().unwrap().to_str().unwrap(),
+        ] {
+            screen.app.view.query = query.into();
+            assert!(
+                screen
+                    .labels()
+                    .iter()
+                    .any(|l| l == "Kaspersky Password Manager"),
+                "{query}"
+            );
+        }
+        let output = screen.frame(vec![]);
+        let row_icon = output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, Shape::Mesh(mesh) if mesh.texture_id==id));
+        assert!(row_icon, "application icon in the startup row");
+        screen.click(pos2(189., 205.), PointerButton::Primary);
+        screen.press("manage");
+        assert!(
+            screen
+                .labels()
+                .iter()
+                .any(|label| label == "Kaspersky Password Manager (kpm)")
+        );
+    }
+
+    #[test]
+    fn startup_action_confirms_the_selection_and_can_be_cancelled() {
+        let mut screen = Screen::new();
+        let (sender, commands) = mpsc::sync_channel(2);
+        screen.app.request = sender;
+        screen.app.view.open(3);
+        screen.app.data.processes.push(Process::default());
+        screen.app.data.startup.push(
+            crate::monitor::Startup {
+                name: "Example.lnk".into(),
+                personal: true,
+                source: "StartupFolder",
+                identity: 0,
+                enabled: Some(true),
+            }
+            .into(),
+        );
+        screen.frame(vec![]);
+        screen.click(pos2(189., 205.), PointerButton::Primary);
+        assert!(screen.labels().iter().any(|l| l == "Отключить"));
+        screen.press("manage");
+        let labels = screen.labels();
+        assert!(labels.iter().any(|l| l.contains("Example.lnk")));
+        screen.press("cancel-change");
+        assert!(!screen.labels().iter().any(|l| l == "Отмена"));
+        assert_eq!(screen.app.data.startup[0].item.enabled, Some(true));
+        assert!(matches!(
+            commands.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+    }
+
+    #[test]
+    fn stale_startup_command_on_pause_identifies_the_failure_and_refreshes() {
+        let mut screen = Screen::new();
+        screen.wait_for_sample();
+        screen.app.view.open(3);
+        screen.app.data.startup = vec![
+            crate::monitor::Startup {
+                name: "NoSuchApp.lnk".into(),
+                personal: true,
+                source: "MissingSource",
+                identity: 0,
+                enabled: Some(false),
+            }
+            .into(),
+        ];
+        screen.frame(vec![]);
+        screen.click(pos2(189., 205.), PointerButton::Secondary);
+        screen.press("enable-login");
+        assert!(screen.ctx.memory(|m| m.has_focus(Id::new("cancel-change"))));
+        screen.app.refresh();
+        screen.press("apply-change");
+        screen.wait_for_sample();
+        assert!(
+            screen
+                .app
+                .data
+                .startup
+                .iter()
+                .all(|e| e.item.source != "MissingSource")
+        );
+        screen.frame(vec![]);
+        screen.frame(vec![]);
+        let labels = screen.labels().join(" ");
+        assert!(
+            labels.contains("изменилась")
+                && labels.contains("NoSuchApp.lnk")
+                && labels.contains("Включить"),
+            "{labels}"
+        );
+        screen.press("dismiss-control");
+        assert!(screen.app.error.is_none());
+    }
+
+    #[test]
+    fn services_offer_separate_runtime_and_startup_commands() {
+        let mut screen = Screen::new();
+        screen.app.view.open(5);
+        screen.app.data.processes.push(Process::default());
+        screen.app.data.services.push(crate::monitor::Service {
+            name: "ExampleSvc".into(),
+            display: "Example service".into(),
+            pid: 1122,
+            state: crate::monitor::ServiceState::Running,
+            config: crate::control::Config {
+                mode: Some(crate::control::Mode::Auto),
+                stoppable: true,
+                ..Default::default()
+            },
+        });
+        screen.frame(vec![]);
+        screen.click(pos2(189., 205.), PointerButton::Secondary);
+        let labels = screen.labels();
+        for expected in ["Остановить", "Отключить запуск", "Тип запуска"]
+        {
+            assert!(labels.iter().any(|l| l == expected), "{labels:?}");
+        }
+        screen.press("disable-service");
+        let labels = screen.labels();
+        assert!(labels.iter().any(|l| l.contains("ExampleSvc")));
+        assert!(labels.iter().any(|l| l.contains("не остановит")));
+        screen.press("cancel-change");
+        screen.app.view.query = "Other".into();
+        screen.frame(vec![]);
+        assert!(screen.app.view.selected.is_empty());
+    }
+
+    #[test]
     fn language_dropdown_switches_in_place_and_escape_preserves_the_choice() {
         let mut screen = Screen::new();
         let dir = std::env::temp_dir().join(format!("dispecher-choice-{}", std::process::id()));
@@ -561,7 +1381,7 @@ mod tests {
         screen.app.locale.current = screen.app.locale.test_index("en");
         screen.app.apply_sample(Sample {
             snapshot: Snapshot::default(),
-            end_result: Some(windows::terminate(&[Instance { pid: 0, started: 0 }])),
+            action_result: Some(windows::terminate(&[Instance { pid: 0, started: 0 }])),
         });
         for _ in 0..3 {
             screen.frame(vec![]);
@@ -611,13 +1431,13 @@ mod tests {
             },
             ..Default::default()
         };
-        let sample = |seconds, processes, end_result| Sample {
+        let sample = |seconds, processes, action_result| Sample {
             snapshot: Snapshot {
                 seconds,
                 processes,
                 ..Default::default()
             },
-            end_result,
+            action_result,
         };
         app.apply_sample(sample(
             0.,
@@ -700,12 +1520,14 @@ mod tests {
             name: "Agent822".into(),
             display: "Unrelated".into(),
             state: crate::monitor::ServiceState::Running,
+            config: crate::control::Config::default(),
         });
         screen.app.data.services.push(crate::monitor::Service {
             pid: 822,
             name: "Svc".into(),
             display: "Example".into(),
             state: crate::monitor::ServiceState::Running,
+            config: crate::control::Config::default(),
         });
         screen.right_click_first();
         screen.press("menu-end");

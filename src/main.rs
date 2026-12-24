@@ -1,16 +1,24 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod control;
 mod icon;
 mod language;
+mod metrics;
 mod model;
 mod monitor;
+mod startup;
 mod ui;
+mod updates;
 mod windows;
 
 use eframe::egui;
 use language::{DICTIONARY, Localization};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args_os().skip(1).eq([metrics::ARG]) {
+        return Ok(metrics::start()?);
+    }
+    control::run_helper();
     #[cfg(not(feature = "screenshots"))]
     let Some(_instance) = windows::single_instance()? else {
         return Ok(());

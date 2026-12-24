@@ -304,18 +304,32 @@ impl App {
     pub(super) fn settings(&mut self, ui: &mut Ui, area: Rect) {
         let x = area.left() + 24.;
         let width = (area.width() - 48.).min(680.);
-        let compact = area.height() < 420.;
+        let compact = area.height() < 580.;
         self.language_menu(
             ui,
-            rect(x, area.top() + if compact { 8. } else { 18. }, width, 48.),
+            rect(x, area.top() + if compact { 6. } else { 18. }, width, 48.),
         );
         let t = self.locale.text();
-        let top = area.top() + if compact { 50. } else { 67. };
-        let row_height = if compact { 40. } else { 46. };
-        bold(ui, pos2(x, top + 30.), &t.refresh_speed, 16.);
+        let top = area.top() + if compact { 36. } else { 60. };
+        let row_height = if compact { 35. } else { 46. };
+        bold(
+            ui,
+            pos2(x, top + if compact { 36. } else { 30. }),
+            &t.refresh_speed,
+            16.,
+        );
         for (i, ms) in RATES.iter().enumerate() {
             let name = &t.rates[i];
-            let r = rect(x, top + 54. + i as f32 * row_height, width, row_height - 3.);
+            let r = if compact {
+                rect(
+                    x + (i % 2) as f32 * (width + 8.) / 2.,
+                    top + 54. + (i / 2) as f32 * row_height,
+                    (width - 8.) / 2.,
+                    row_height - 3.,
+                )
+            } else {
+                rect(x, top + 54. + i as f32 * row_height, width, row_height - 3.)
+            };
             fill(ui, r, 4, FRAME);
             if button(ui, ("rate", i), r).clicked() {
                 self.rate = i;
@@ -333,15 +347,23 @@ impl App {
             );
             label(ui, p + vec2(20., 0.), LEFT, name, 14., TEXT);
             let delay = if *ms == 0 {
-                t.manual.clone()
+                if compact {
+                    "F5".into()
+                } else {
+                    t.manual.clone()
+                }
             } else {
                 format!("{} {}", t.decimal(*ms as f64 / 1000.), t.seconds)
             };
             label(ui, r.right_center() - vec2(16., 0.), RIGHT, delay, 13., SUB);
         }
-        let next = top + 54. + 4. * row_height + if compact { 17. } else { 28. };
-        bold(ui, pos2(x, next), &t.window_options, 16.);
-        let r = rect(x, next + 21., width, 48.);
+        let r = if compact {
+            rect(x, area.top() + 165., width, 41.)
+        } else {
+            let next = top + 54. + 4. * row_height + 23.;
+            bold(ui, pos2(x, next), &t.window_options, 16.);
+            rect(x, next + 21., width, 48.)
+        };
         fill(ui, r, 4, FRAME);
         if button(ui, "ontop", r).clicked() {
             self.on_top = !self.on_top;
@@ -375,6 +397,22 @@ impl App {
             p + vec2(if self.on_top { 10. } else { -10. }, 0.),
             6.,
             if self.on_top { FRAME } else { TEXT },
+        );
+        let r = rect(
+            x,
+            r.bottom() + if compact { 8. } else { 14. },
+            width,
+            if compact { 89. } else { 96. },
+        );
+        self.log_row(ui, r);
+        self.release_row(
+            ui,
+            rect(
+                x,
+                r.bottom() + if compact { 9. } else { 14. },
+                width,
+                if compact { 60. } else { 64. },
+            ),
         );
     }
 }

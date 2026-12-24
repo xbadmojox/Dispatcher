@@ -1,8 +1,16 @@
 # Dispatcher
 
-**Диспетчер задач для Windows 11 x64.** Показывает, какие приложения загружают процессор, занимают память и используют сеть. Раскройте группу, чтобы увидеть расход ресурсов по каждому PID или завершить только зависший процесс. Данные обрабатываются на вашем компьютере.
+**Русский** · [English documentation](README.en.md) · [English quick start](#english-quick-start)
 
-[**Скачать установщик**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) · [**Переносимый ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Как вернуть диспетчер Windows](#как-вернуть-диспетчер-windows) · [English quick start](#english-quick-start) · [GPLv3](LICENSE)
+**Dispatcher is a task manager for Windows 11 x64.** Find the apps using the most CPU, memory, disk I/O or network bandwidth, now or over the past month. Manage startup apps and services, inspect individual processes and see when the PC was asleep. You can run Dispatcher alongside Windows Task Manager or choose it as your default.
+
+[Download the portable ZIP](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Windows installer](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) · [How to switch back](README.en.md#restore-windows-task-manager)
+
+---
+
+**Диспетчер задач для Windows 11 x64.** Узнайте, какие программы нагружают процессор, занимают память и используют диск или сеть прямо сейчас и за выбранный период. Сравните приложения в рейтинге, проверьте, когда компьютер спал, управляйте автозагрузкой и службами. Программу можно запустить рядом со штатным диспетчером Windows или выбрать вместо него.
+
+[**Скачать установщик**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) · [**Переносимый ZIP**](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) · [Как вернуть диспетчер Windows](#как-вернуть-диспетчер-windows) · [GPLv3](LICENSE)
 
 **По умолчанию Dispecher устанавливается отдельно.** Если сейчас по `Ctrl+Shift+Esc` открывается штатный диспетчер, после обычной установки он продолжит открываться.
 
@@ -14,6 +22,8 @@
 | [Открывать Dispecher по Ctrl+Shift+Esc](#как-заменить-диспетчер-задач-windows) | `.\Dispatcher-Setup.exe replace` |
 | [Вернуть штатный диспетчер Windows](#как-вернуть-диспетчер-windows) | `.\Dispatcher-Setup.exe restore` |
 | Проверить, какой диспетчер выбран | `.\Dispatcher-Setup.exe status` |
+
+В версии 0.2.3 обе команды установки также включают [локальный журнал нагрузки](#журнал-нагрузки-и-аналитика) для всего компьютера. Служба работает при закрытом окне. ZIP сам по себе службу не устанавливает.
 
 Чтобы попробовать программу без установки, [распакуйте ZIP](#быстрый-запуск-из-zip).
 
@@ -111,11 +121,65 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execu
 | **Процессы** | Найти приложение по имени, издателю или PID. Отсортировать строки по ЦП, памяти, диску или сети и раскрыть группу до отдельных процессов. Компоненты Windows вынесены в свой раздел. |
 | **Производительность** | Посмотреть последние 60 измерений загрузки ЦП, занятой памяти, активности диска и сетевого трафика. |
 | **Журнал приложений** | Сравнить процессорное время, объёмы чтения и записи с момента запуска Dispecher. |
-| **Автозагрузка приложений** | Проверить записи реестра Run, папки автозагрузки компьютера и пользователя, состояние запуска. |
+| **Автозагрузка приложений** | Включить или отключить личную или общую запись `Run`, `Run32` или папки автозагрузки. |
 | **Сведения** | Найти исполняемый файл, PID и издателя, перейти к связанным службам. |
-| **Службы** | Посмотреть имя, описание, состояние и PID службы. |
+| **Аналитика** | Сравнить приложения по нагрузке за выбранный период и открыть график компьютера или отдельной программы. |
+| **Службы** | Узнать состояние, PID и тип запуска службы. Изменить запуск, остановить или запустить службу. |
+
+Ползунки во всех списках расширяются при наведении. Зажмите ползунок и перетащите его, чтобы прокрутить список без колеса мыши.
+
+На вкладках **«Процессы»** и **«Автозагрузка приложений»** видны названия и значки программ. Поиск работает и по имени EXE или исходной записи автозагрузки. Например, по `kpm` можно найти **Kaspersky Password Manager**. Наведите указатель на название, чтобы увидеть исходные данные. Если Windows не предоставила название или значок, Dispecher сохранит имя файла или записи и покажет доступный значок.
 
 В **«Параметрах»** можно закрепить окно поверх остальных, выбрать частоту обновления или поставить сбор данных на паузу. В верхней панели кнопка **«Новая задача»** запускает выбранный файл `.exe`.
+
+### Проверка обновлений
+
+Начиная со сборки 0.2.3 откройте **Параметры → Проверить обновления**. Программа сравнит свой номер с последним стабильным [выпуском на GitHub](https://github.com/xbadmojox/Dispatcher/releases/latest). Вход в GitHub не требуется. При наличии новой версии нажмите **Открыть выпуск** и выберите установщик или ZIP. [Порядок обновления](docs/windows-install.md#обновление) зависит от способа установки. Проверка не скачивает и не запускает программы.
+
+### Журнал нагрузки и аналитика
+
+Откройте **Аналитика** и выберите весь компьютер или приложение. Начните вводить название или имя файла. Например, по `Password` и по `kpm.exe` найдётся **Kaspersky Password Manager — kpm.exe**. Крестик очищает запрос. Наведите указатель на сокращённое название, чтобы прочитать его целиком.
+
+Dispecher запоминает названия из процессов и автозагрузки до закрытия окна. Если подходящего названия нет или одному файлу соответствуют разные программы, в списке останется только имя EXE. Записи в журнале по-прежнему объединены по имени файла.
+
+![Поиск приложения по имени EXE в аналитике на демонстрационных данных](design/analytics-ru.png)
+
+Доступны последние 5 минут, час, сутки, 7 и 30 дней. Нажмите карточку ЦП, памяти, диска или сети. Наведите указатель на график. Подсказка показывает местное время и сразу все четыре показателя. На графике за 5 минут видна выбранная секунда. Для более длинных периодов подсказка показывает границы интервала, среднее и пик. Прочерк означает, что замера нет. Если для выбранного столбца у приложения нет замеров, откроется график первого доступного показателя.
+
+**Топ приложений** показывает нагрузку за выбранный период по имени EXE, включая уже закрытые программы. Нажмите заголовок ЦП, памяти, диска или сети для сортировки. Повторный клик меняет направление. Нажмите строку, чтобы открыть график приложения за тот же период.
+
+В режиме **Среднее** сумма делится на время записи компьютера. Например, если программа использовала 60% ЦП одну минуту из пяти, её вклад за эти пять минут составит 12%. На графике программы среднее считается только по её замерам. В режиме **Пик** в каждой колонке показан максимум за период. Пики разных показателей могут приходиться на разное время.
+
+**Параметры → Журнал нагрузки** показывает состояние службы и размер базы. Срок для всех пользователей — **1 день** по умолчанию, также доступны 7 и 30 дней. Смена может потребовать прав администратора. При сокращении срока служба удаляет старые блоки. Увеличение срока действует на будущие данные.
+
+| Возраст записи | Шаг хранения |
+| --- | --- |
+| Последний час | 1 секунда |
+| От часа до суток | 1 минута |
+| От суток до недели | 15 минут |
+| Старше недели | 1 час |
+
+Серые полосы на графике отмечают сон, гибернацию, выключение и перезагрузку компьютера. Наведите указатель на полосу, чтобы увидеть время начала, окончания и длительность. У коротких событий наведите на значок у верхней границы графика. Если Windows сообщает о нештатном завершении, отметка показывает время обнаружения при запуске. Причина и длительность отключения могут быть неизвестны.
+
+Dispecher читает события из системного журнала Windows при загрузке графика. Учитывается только время между первым сохранившимся замером компьютера и последним. Даже при выборе 30 дней события до начала записи не показываются. Если первые записи уже сжаты, граница берётся по концу первого блока. Если подтверждения в Windows нет, пробел в замерах обозначается «Нет данных». Отдельная копия событий на диске не создаётся.
+
+На графике и в рейтинге первый сжатый блок учитывается целиком. Для суток начало периода округляется вниз до минуты, для недели до 15 минут, для 30 дней до часа. Последний интервал заканчивается в момент чтения журнала.
+
+Служба Windows `DispecherMetrics` собирает данные независимо от частоты обновления окна. Запись на диск идёт раз в 15 секунд и при штатной остановке. При аварийном выключении последние секунды могут пропасть. Служба сжимает завершённые блоки, сохраняет суммы, число замеров и пики. Старые блоки удаляются целиком после окончания интервала. Размер файла SQLite ограничен 128 МиБ. При приближении к лимиту самые старые данные могут удаляться раньше срока.
+
+Журнал хранится в `C:\ProgramData\Dispecher\metrics-v1.db`. В нём есть показатели компьютера и имена EXE всех сеансов. Одинаковые имена объединяются. Пути, команды, адреса и содержимое трафика не записываются. У диска для компьютера показывается процент занятости, для приложений — скорость ввода-вывода. Некоторые счётчики Windows недоступны для защищённых процессов. Читать файл могут учётная запись первой установки, администраторы и система. Сжатие не обеспечивает шифрования.
+
+Команда `.\Dispatcher-Setup.exe restore` сохраняет журнал и службу. Чтобы прекратить запись и снять регистрацию службы, выполните `.\Dispatcher-Setup.exe remove-service`. [Как обновить приложение и удалить сохранённые данные](docs/windows-install.md#служба-журнала).
+
+### Автозагрузка и службы
+
+В сборке 0.2.3 выберите строку и нажмите кнопку над таблицей или щёлкните строку правой кнопкой мыши. Перед подтверждением сверьте название и действие. Для общих записей и служб Windows может запросить права администратора.
+
+- **Автозагрузка приложений** → **Отключить** запрещает запуск при следующем входе. Команда и ярлык сохраняются. Вернуть автозагрузку можно через **Включить**. Приложения Microsoft Store и задания планировщика вне списка Run и папок автозагрузки здесь не отображаются.
+- **Службы** → **Управление** → **Остановить** останавливает службу сейчас, сохраняя её тип запуска. Для обратного действия выберите **Запустить**.
+- **Отключить запуск** запрещает будущий запуск службы. Уже запущенная служба продолжит работать. Для возврата выберите прежний режим **Вручную** или **Автоматически**. Если служба нужна немедленно, отдельно нажмите **Запустить**.
+
+Отключение службы может повлиять на другие приложения. Перед изменением запомните исходный тип запуска. Для защищённых служб, ряда ключевых компонентов Windows и записей с неизвестным состоянием действия ограничены. После отказа Windows проверьте состояние в таблице, при необходимости нажмите F5.
 
 ## Как найти приложение, которое использует сеть
 
@@ -148,26 +212,16 @@ HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execu
 }
 ```
 
-Сохраните файл в UTF-8 и перезапустите приложение. В списке появится **Deutsch**. Для каждого языка нужен уникальный `id`. Не удаляйте полный словарь `en`, из него берутся пропущенные строки. Для полного перевода скопируйте его поля, сохранив порядок и длину массивов, а также подстановки `{pid}`, `{count}` и `{code}`. Перед заменой файла при обновлении сохраните свои переводы.
+Сохраните файл в UTF-8 и перезапустите приложение. В списке появится **Deutsch**. Для каждого языка нужен уникальный `id`. Не удаляйте полный словарь `en`, из него берутся пропущенные строки. Для полного перевода скопируйте его поля, сохранив порядок и длину массивов, а также подстановки `{pid}`, `{count}`, `{tag}` и `{code}`. Перед заменой файла при обновлении сохраните свои переводы.
 
 ## English quick start
 
-1. [Download the Windows x64 ZIP](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip). Extract **both** `dispecher.exe` and `localization.json` into the same folder.
-2. Run `dispecher.exe`. Open **Параметры** in the top right and select **English** from the first dropdown. The app remembers your choice.
-3. Click **Network** on the **Processes** tab to sort by traffic. Expand an app to see each process. A dash means the app needs another sample or Windows denied access to the counter.
+[Read the full English guide](README.en.md) for all features, installation, resource logging, privacy, updates and restore instructions.
 
-[Setup for Windows x64](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-Setup.exe) supports a standalone installation. Open PowerShell in the download folder and choose one command.
-
-- `.\Dispatcher-Setup.exe install` installs the app in `C:\Program Files\Dispecher` and keeps the current Task Manager selection. Launch `dispecher.exe` from that folder.
-- `.\Dispatcher-Setup.exe replace` installs the app and makes it the default for **Ctrl+Shift+Esc** for all users.
-- `.\Dispatcher-Setup.exe restore` brings back Windows Task Manager for all users and keeps your app files. Use this **before moving or deleting** an active replacement.
-- `.\Dispatcher-Setup.exe status` shows the current selection.
-
-Windows may request administrator approval. The setup utility prints messages in Russian.
-
-![Settings with English selected in the language dropdown](design/language.png)
-
-Right-click a process to open its file location, copy its PID or end the task. Ending a group closes all matching processes and can cause loss of unsaved work.
+1. [Download the ZIP](https://github.com/xbadmojox/Dispatcher/releases/latest/download/Dispatcher-windows-x64.zip) and extract both files to the same folder.
+2. Run `dispecher.exe`. Select **Параметры → Язык интерфейса → English**.
+3. Sort **Processes** by CPU, memory, disk or network. Expand a group to inspect individual processes.
+4. To record resource usage while the window is closed, [install the app and service](README.en.md#install-the-app-and-service). Open **Analytics** and search by app name or EXE.
 
 ## Если приложение зависло
 
@@ -191,7 +245,7 @@ Right-click a process to open its file location, copy its PID or end the task. E
 - Флажок **«Только Windows»** скрывает приложения и сторонние фоновые процессы. Категория определяется по расположению файла, издателю и известным системным именам. Для защищённых и нестандартных компонентов возможны ошибки классификации.
 - Группа объединяет экземпляры одного исполняемого файла. Дочерние процессы с другими файлами в неё не входят. Если во время остановки возникнет ошибка, часть группы может успеть завершиться.
 - Столбец «Диск» учитывает весь ввод-вывод процесса. Верхняя панель показывает активность физических дисков.
-- Журнал сбрасывается при закрытии. Автозагрузка и службы доступны для просмотра. Вкладки «Пользователи» нет.
+- Вкладка «Журнал приложений» показывает текущий сеанс. Вкладка «Аналитика» использует историю службы и сохраняет данные между запусками.
 
 ## Сборка из исходников
 
@@ -232,22 +286,18 @@ cargo build --release --locked
 Режим `screenshots` сохраняет кадры своего окна с реальными названиями процессов в `target/ui/` и закрывается. Последняя команда возвращает обычную сборку.
 
 </details>
+
 ## Code signing policy
 
 [Как устроены подпись и проверка выпусков](docs/signing.md)
 
-**Версия 0.2.2 и более ранние выпуски не подписаны.** Участие проекта в программе [SignPath Foundation](https://signpath.org/) пока не подтверждено. Контрольные суммы SHA-256 позволяют сравнить файлы с опубликованными, но не подтверждают личность издателя.
+**Версия 0.2.3 и более ранние выпуски не подписаны.** На странице каждого нового выпуска публикуются контрольные суммы SHA-256. Они позволяют проверить совпадение файлов, но не подтверждают личность издателя.
 
-The project is preparing to use SignPath Foundation. The following credit applies **only to releases signed under the Foundation program**.
-
-Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
-
-- **Committers and reviewers** — [Nikolay Kelchin (@xbadmojox)](https://github.com/xbadmojox).
-- **Approvers** — [Nikolay Kelchin (@xbadmojox)](https://github.com/xbadmojox). Release signing requests require manual approval.
+**Version 0.2.3 and earlier releases are unsigned.** [Nikolay Kelchin (@xbadmojox)](https://github.com/xbadmojox) maintains the project and publishes the releases. Compare your downloads with the SHA-256 checksums attached to the same release. The automated signing workflow is disabled.
 
 ### Privacy policy
 
-Dispatcher reads process and performance data locally. Neither the application nor the installer sends telemetry, process names, network statistics or other personal data to the developer or third parties. The language preference is stored on the device. Programs launched by the user have their own network and privacy settings.
+Dispatcher reads process and performance data locally. Neither the application nor the installer sends telemetry, process names, network statistics or other personal data to the developer or third parties. The language preference is stored on the device. Starting with build 0.2.3, choosing **Check for updates** makes an HTTPS request to the [public GitHub Releases API](https://docs.github.com/en/rest/releases/releases#get-the-latest-release). GitHub receives normal request information such as the IP address and application name. The version comparison happens locally. Opening a release uses the default browser. Programs launched by the user have their own network and privacy settings.
 
 ## Лицензия
 

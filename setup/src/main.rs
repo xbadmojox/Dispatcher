@@ -20,8 +20,13 @@ use windows_sys::{
 };
 use winreg::{RegKey, enums::*, types::ToRegValue};
 
+#[path = "../../src/metrics/location.rs"]
+mod location;
+mod recorder;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+use recorder::{data_folder, own_service};
 
 const FILES: [(&str, &[u8]); 2] = [
     ("dispecher.exe", include_bytes!(env!("DISPECHER_PAYLOAD"))),
@@ -163,6 +168,7 @@ fn elevated(verb: &str) -> io::Result<()> {
             "install" => w!("install"),
             "replace" => w!("replace"),
             "restore" => w!("restore"),
+            "remove-service" => w!("remove-service"),
             _ => unreachable!(),
         },
         nShow: SW_SHOWNORMAL,
@@ -201,30 +207,62 @@ fn run(verb: &str) -> io::Result<()> {
             ));
         }
     }
-    dispatch(verb, &machine, dir, unsafe { IsUserAnAdmin() != 0 })
+    with_service(
+        verb,
+        &machine,
+        dir,
+        unsafe { IsUserAnAdmin() != 0 },
+        recorder::manage,
+    )
 }
 
-fn dispatch(verb: &str, machine: &RegKey, dir: &Path, admin: bool) -> io::Result<()> {
-    // Installing files must not depend on access to the Task Manager configuration.
-    if verb == "install" {
-        if !admin && optional(dir.symlink_metadata())?.is_none() {
+fn with_service(
+    verb: &str,
+    machine: &RegKey,
+    dir: &Path,
+    admin: bool,
+    service: impl FnOnce(&str) -> io::Result<()>,
+) -> io::Result<()> {
+    if verb == "remove-service" {
+        return if admin { service(verb) } else { elevated(verb) };
+    }
+    if matches!(verb, "install" | "replace") {
+        if verb == "replace" {
+            let base = machine.open_subkey_with_flags(BASE, KEY_READ | KEY_WOW64_64KEY)?;
+            if inspect(&base, dir)? == State::Other {
+                return Err(io::Error::other(CONFLICT));
+            }
+        }
+        if optional(dir.symlink_metadata())?.is_some() {
+            verify_files(dir)?;
+        }
+        if !admin {
             println!(
-                "Для записи в Program Files подтвердите запрос Windows. Выбор диспетчера сохранится."
+                "Для установки программы и службы журнала нагрузки подтвердите запрос Windows."
             );
+            if verb == "replace" {
+                println!("Dispecher заменит диспетчер задач Windows для всех пользователей.")
+            }
             elevated(verb)?;
             verify_files(dir)?;
-        } else {
-            deploy(dir, || verify_files(dir))?;
+            println!("Установлен Dispecher {}.", env!("CARGO_PKG_VERSION"));
+            return Ok(());
         }
-        println!(
-            "Установлен Dispecher {}. Выбор диспетчера задач не изменён.",
-            env!("CARGO_PKG_VERSION")
-        );
-        println!(
-            "Для запуска откройте {}",
-            dir.join("dispecher.exe").display()
-        );
-        return Ok(());
+        deploy(dir, || verify_files(dir))?;
+        service(verb)?;
+        if verb == "install" {
+            println!(
+                "Установлен Dispecher {}. Выбор диспетчера задач не изменён.",
+                env!("CARGO_PKG_VERSION")
+            );
+            println!(
+                "Для запуска откройте {}",
+                dir.join("dispecher.exe").display()
+            );
+            return Ok(());
+        }
+    } else if verb == "status" {
+        service(verb)?;
     }
 
     let base = machine.open_subkey_with_flags(BASE, KEY_READ | KEY_WOW64_64KEY)?;
@@ -249,16 +287,9 @@ fn dispatch(verb: &str, machine: &RegKey, dir: &Path, admin: bool) -> io::Result
         "restore" => false,
         _ => return Err(io::Error::other("Неизвестная команда.")),
     };
-    if replacing && optional(dir.symlink_metadata())?.is_some() {
-        verify_files(dir)?;
-    }
     if replacing != (current == State::Installed) {
         if !admin {
-            if replacing {
-                println!("Dispecher заменит диспетчер задач Windows для всех пользователей.");
-            } else {
-                println!("Для всех пользователей вернётся диспетчер задач Windows.");
-            }
+            println!("Для всех пользователей вернётся диспетчер задач Windows.");
             elevated(verb)?;
         } else if replacing {
             let writable = machine
@@ -294,7 +325,7 @@ fn main() -> ExitCode {
         [verb]
             if matches!(
                 verb.to_str(),
-                Some("install" | "replace" | "restore" | "status")
+                Some("install" | "replace" | "restore" | "status" | "remove-service")
             ) =>
         {
             if let Err(error) = run(verb.to_str().unwrap()) {
@@ -305,10 +336,11 @@ fn main() -> ExitCode {
         _ => {
             println!(
                 "Dispatcher Setup {}\n\
-                 Dispatcher-Setup.exe install   Установить Dispecher без замены диспетчера задач\n\
-                 Dispatcher-Setup.exe replace   Установить Dispecher вместо диспетчера Windows для всех пользователей\n\
+                 Dispatcher-Setup.exe install   Установить Dispecher и службу журнала без замены диспетчера задач\n\
+                 Dispatcher-Setup.exe replace   Установить службу журнала и выбрать Dispecher вместо диспетчера Windows для всех пользователей\n\
                  Dispatcher-Setup.exe restore   Вернуть диспетчер Windows, сохранив Dispecher\n\
-                 Dispatcher-Setup.exe status    Проверить текущую настройку",
+                 Dispatcher-Setup.exe remove-service   Удалить службу, сохранив журнал\n\
+                 Dispatcher-Setup.exe status    Проверить службу и выбор диспетчера",
                 env!("CARGO_PKG_VERSION")
             );
             if !args.is_empty() {

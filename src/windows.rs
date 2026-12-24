@@ -1,6 +1,6 @@
 use crate::language::{Problem, Text};
 use crate::model::Instance;
-use crate::monitor::{Service, ServiceState};
+use crate::monitor::Service;
 use std::{
     collections::HashMap,
     ffi::OsStr,
@@ -104,6 +104,9 @@ impl ProcessHandle {
     }
 
     fn started(&self) -> Option<u64> {
+        self.times().map(|(start, _)| start)
+    }
+    fn times(&self) -> Option<(u64, u64)> {
         let [mut start, mut exit, mut kernel, mut user] = [FILETIME::default(); 4];
         let ok = unsafe {
             GetProcessTimes(
@@ -114,8 +117,10 @@ impl ProcessHandle {
                 &mut user,
             )
         };
-        let ticks = (u64::from(start.dwHighDateTime) << 32) | u64::from(start.dwLowDateTime);
-        (ok != 0 && ticks != 0).then_some(ticks)
+        let ticks =
+            |time: FILETIME| (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        (ok != 0 && ticks(start) != 0)
+            .then(|| (ticks(start), ticks(kernel).saturating_add(ticks(user))))
     }
 
     fn image_path(&self) -> std::io::Result<std::path::PathBuf> {
@@ -140,6 +145,29 @@ impl ProcessHandle {
     fn exited(&self, timeout_ms: u32) -> bool {
         unsafe { WaitForSingleObject(self.0.as_raw_handle(), timeout_ms) == WAIT_OBJECT_0 }
     }
+}
+
+pub struct ProcessCounters {
+    pub started: u64,
+    pub cpu: u64,
+    pub disk: Option<u64>,
+    pub network: Option<u64>,
+}
+pub fn process_counters(pid: u32, unix_start: u64) -> Option<ProcessCounters> {
+    let handle = ProcessHandle::open(pid, 0).ok()?;
+    let (started, cpu) = handle.times()?;
+    if started / 10_000_000 != unix_start + 11_644_473_600 {
+        return None;
+    }
+    let mut io = IO_COUNTERS::default();
+    let disk = (unsafe { GetProcessIoCounters(handle.0.as_raw_handle(), &mut io) } != 0)
+        .then(|| io.ReadTransferCount.saturating_add(io.WriteTransferCount));
+    Some(ProcessCounters {
+        started,
+        cpu,
+        disk,
+        network: handle.network_bytes(),
+    })
 }
 
 #[derive(Default)]
@@ -286,6 +314,32 @@ fn version_string(value: &[u16]) -> String {
     String::from_utf16_lossy(&value[..end]).trim().to_owned()
 }
 
+fn program_name(file: &Path, description: &str, product: &str) -> String {
+    let informative = |s: &str| {
+        !s.is_empty()
+            && !s.chars().any(char::is_control)
+            && !file.file_name().is_some_and(|f| f.eq_ignore_ascii_case(s))
+            && !["Electron", "Update", "Updater"]
+                .iter()
+                .any(|generic| s.eq_ignore_ascii_case(generic))
+    };
+    let product = product.trim();
+    let description = description.trim();
+    let platform = product.replace(['®', '™'], "").to_lowercase();
+    let use_product = informative(product)
+        && !platform.contains("microsoft windows")
+        && !product.contains(['\\', '/']);
+    if use_product
+        && (!informative(description) || product.replace(' ', "").eq_ignore_ascii_case(description))
+    {
+        product.to_owned()
+    } else if informative(description) {
+        description.to_owned()
+    } else {
+        String::new()
+    }
+}
+
 pub fn version(path: &Path) -> (String, String) {
     if path.as_os_str().is_empty() {
         return Default::default();
@@ -324,20 +378,46 @@ pub fn version(path: &Path) -> (String, String) {
             (value.cast::<u16>(), (units as usize).min(available))
         };
         let (lang, size) = query(r"\VarFileInfo\Translation");
-        if lang.is_null() || size < 2 {
-            return Default::default();
-        }
-        let prefix = format!(r"\StringFileInfo\{:04x}{:04x}\", *lang, *lang.add(1));
-        let string = |field: &str| {
-            let (s, n) = query(&format!("{prefix}{field}"));
-            if s.is_null() || n == 0 {
-                return String::new();
-            }
-            version_string(std::slice::from_raw_parts(s, n))
+        let languages = if !lang.is_null() && size >= 2 {
+            std::slice::from_raw_parts(lang, size)
+        } else {
+            &[]
         };
-        (string("FileDescription"), string("CompanyName"))
+        // A neutral translation can point to an absent table even when en-US
+        // strings exist (e.g. packaged Windows applications). Bound malformed tables.
+        let tables = languages
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .take(16)
+            .map(|p| (p[0], p[1]))
+            .chain([(0x409, 1200), (0x409, 1252), (0, 1200), (0x409, 0)]);
+        let mut name = String::new();
+        let mut company = String::new();
+        for (locale, page) in tables {
+            let string = |field: &str| {
+                let (s, n) = query(&format!(r"\StringFileInfo\{locale:04x}{page:04x}\{field}"));
+                if s.is_null() || n == 0 {
+                    return String::new();
+                }
+                version_string(std::slice::from_raw_parts(s, n))
+            };
+            if name.is_empty() {
+                name = program_name(path, &string("FileDescription"), &string("ProductName"));
+            }
+            if company.is_empty() {
+                company = string("CompanyName");
+            }
+            if !name.is_empty() && !company.is_empty() {
+                break;
+            }
+        }
+        (name, company)
     }
 }
+
+pub mod app;
+pub mod service;
 
 pub fn services() -> Vec<Service> {
     // All strings returned by SCM reside in the same aligned buffer as the records.
@@ -382,17 +462,11 @@ pub fn services() -> Vec<Service> {
             for entry in entries {
                 let status = entry.ServiceStatusProcess;
                 rows.push(Service {
+                    config: service::config(&text(entry.lpServiceName), &status),
                     name: text(entry.lpServiceName),
                     display: text(entry.lpDisplayName),
                     pid: status.dwProcessId,
-                    state: match status.dwCurrentState {
-                        SERVICE_RUNNING => ServiceState::Running,
-                        SERVICE_STOPPED => ServiceState::Stopped,
-                        SERVICE_PAUSED => ServiceState::Paused,
-                        SERVICE_START_PENDING => ServiceState::Starting,
-                        SERVICE_STOP_PENDING => ServiceState::Stopping,
-                        _ => ServiceState::Transition,
-                    },
+                    state: service::state(status.dwCurrentState),
                 });
             }
             if ok != 0 || count == 0 {
@@ -449,8 +523,8 @@ impl Drop for Disk {
 }
 pub fn icon(path: &Path) -> Option<eframe::egui::ColorImage> {
     use windows_sys::Win32::{Graphics::Gdi::*, UI::Shell::*};
-    const SIDE: i32 = 16;
-    // Render the small shell icon into a top-down BGRA bitmap. Copy before releasing GDI objects.
+    const SIDE: i32 = 32;
+    // Render the large shell icon into a top-down BGRA bitmap. Copy before releasing GDI objects.
     unsafe {
         let mut info = SHFILEINFOW::default();
         if SHGetFileInfoW(
@@ -458,7 +532,7 @@ pub fn icon(path: &Path) -> Option<eframe::egui::ColorImage> {
             0,
             &mut info,
             size_of_val(&info) as u32,
-            SHGFI_ICON | SHGFI_SMALLICON,
+            SHGFI_ICON | SHGFI_LARGEICON,
         ) == 0
         {
             return None;
@@ -490,7 +564,7 @@ pub fn icon(path: &Path) -> Option<eframe::egui::ColorImage> {
                 }
                 if dst.as_chunks::<4>().0.iter().any(|p| p[3] != 0) {
                     result = Some(eframe::egui::ColorImage::from_rgba_premultiplied(
-                        [16, 16],
+                        [SIDE as usize; 2],
                         dst,
                     ));
                 }
@@ -558,6 +632,10 @@ mod tests {
     #[test]
     fn windows_shell_shows_three_ascending_mint_bars() {
         let image = icon(&std::env::current_exe().unwrap()).expect("Windows shell icon");
+        assert!(
+            image.width() >= 20 && image.height() >= 20,
+            "avoid enlarging a 16px icon in a 20px row slot"
+        );
         let mint = eframe::egui::Color32::from_rgb(116, 236, 190);
         let bars = |y| {
             let row = &image.pixels[y * image.width()..(y + 1) * image.width()];
@@ -607,6 +685,64 @@ mod tests {
         assert!(process(child.id()).can_end);
         child.wait().unwrap();
     }
+    #[test]
+    fn program_name_uses_product_for_placeholders_but_keeps_component_descriptions() {
+        for (file, desc, product, expected) in [
+            (
+                "kpm.exe",
+                "Kaspersky Password Manager",
+                "",
+                "Kaspersky Password Manager",
+            ),
+            (
+                "SnippingTool.exe",
+                "SnippingTool.exe",
+                "Snipping Tool",
+                "Snipping Tool",
+            ),
+            (
+                "GitHubDesktop.exe",
+                "Electron",
+                "GitHub Desktop",
+                "GitHub Desktop",
+            ),
+            ("app.exe", "", "Example Studio", "Example Studio"),
+            (
+                "EpicGamesLauncher.exe",
+                "EpicGamesLauncher",
+                "Unreal Engine",
+                "EpicGamesLauncher",
+            ),
+            ("TestSuite.exe", "TestSuite", "Test Suite", "Test Suite"),
+            (
+                "steamwebhelper.exe",
+                "Steam Client WebHelper",
+                "Steam",
+                "Steam Client WebHelper",
+            ),
+            (
+                "svchost.exe",
+                "Host Process",
+                "Microsoft® Windows® Operating System",
+                "Host Process",
+            ),
+            (
+                "Shell.exe",
+                "",
+                "Операционная система Microsoft® Windows®",
+                "",
+            ),
+            ("Update.exe", "Update", "Update", ""),
+            ("tool.exe", "tool.exe", "", ""),
+        ] {
+            assert_eq!(
+                program_name(Path::new(file), desc, product),
+                expected,
+                "{file}"
+            );
+        }
+    }
+
     #[test]
     fn file_description_stops_before_next_version_field() {
         let value: Vec<_> = "NVIDIA App\0\0\u{38}\u{1}FileVersion"

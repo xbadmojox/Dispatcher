@@ -1,5 +1,8 @@
 mod actions;
+mod analytics;
+mod manage;
 mod performance;
+mod release;
 #[cfg(feature = "screenshots")]
 mod screenshots;
 mod table;
@@ -33,6 +36,8 @@ const METRICS: [Color32; 4] = [
     Color32::from_rgb(254, 182, 117),
     Color32::from_rgb(111, 188, 255),
 ];
+const SCROLL_SPACE: f32 = 20.;
+const RESIZE_EDGE: f32 = 4.;
 const TITLE_H: f32 = 47.;
 const NAV_H: f32 = 46.;
 const TOOLS_H: f32 = 60.;
@@ -83,8 +88,17 @@ fn setup(ctx: &Context) {
         s.visuals.panel_fill = FRAME;
         s.visuals.window_fill = FRAME;
         s.visuals.widgets.active.bg_fill = SELECTED;
-        s.spacing.scroll = egui::style::ScrollStyle::thin();
-        s.spacing.scroll.bar_width = 4.;
+        s.spacing.scroll = egui::style::ScrollStyle {
+            floating_width: 10.,
+            bar_width: 18.,
+            floating_allocated_width: SCROLL_SPACE,
+            handle_min_length: 34.,
+            foreground_color: true,
+            dormant_handle_opacity: 0.65,
+            active_handle_opacity: 0.8,
+            interact_handle_opacity: 1.,
+            ..egui::style::ScrollStyle::thin()
+        };
         s.spacing.item_spacing = Vec2::ZERO;
         s.interaction.tooltip_delay = 0.45;
     });
@@ -140,11 +154,12 @@ fn button(ui: &Ui, id: impl std::hash::Hash, r: Rect) -> Response {
 enum Job {
     Read,
     End(Vec<Instance>),
+    Change(crate::control::Change),
 }
 
 struct Sample {
     snapshot: Snapshot,
-    end_result: Option<Result<(), Problem>>,
+    action_result: Option<Result<(), Problem>>,
 }
 
 pub struct App {
@@ -154,8 +169,11 @@ pub struct App {
     history: History,
     on_top: bool,
     rate: usize,
+    update: release::Check,
+    log: analytics::Panel,
     resource: usize,
     more: bool,
+    management: manage::Management,
     selection: Option<actions::Target>,
     process_menu: Option<Pos2>,
     confirmation: Option<actions::Target>,
@@ -187,14 +205,15 @@ impl App {
         std::thread::spawn(move || {
             let mut monitor = Monitor::default();
             while let Ok(job) = work.recv() {
-                let end_result = match job {
+                let action_result = match job {
                     Job::Read => None,
                     Job::End(targets) => Some(windows::terminate(&targets)),
+                    Job::Change(change) => Some(change.execute()),
                 };
                 if send
                     .send(Sample {
                         snapshot: monitor.read(),
-                        end_result,
+                        action_result,
                     })
                     .is_err()
                 {
@@ -210,8 +229,11 @@ impl App {
             history: History::default(),
             on_top: false,
             rate: 1,
+            update: Default::default(),
+            log: Default::default(),
             resource: 0,
             more: false,
+            management: Default::default(),
             selection: None,
             process_menu: None,
             confirmation: None,
@@ -240,30 +262,39 @@ impl App {
     fn apply_sample(&mut self, sample: Sample) {
         let Sample {
             snapshot: mut next,
-            end_result,
+            action_result,
         } = sample;
         // The monitor starts a new measurement interval on every read, including
         // the one that might still be in flight when termination is confirmed.
         self.history
             .record(&mut next.processes, next.seconds, next.metrics);
-        if self.ending && end_result.is_none() {
+        if (self.ending || self.management.busy) && action_result.is_none() {
             // Keep the table unchanged until the post-action sample arrives.
             return;
         }
-        if let Some(result) = end_result {
+        if let Some(result) = action_result {
             self.ending = false;
+            self.management.busy = false;
             self.error = result.err();
+            if self.error.is_none() {
+                self.management.submitted = None;
+            }
         }
         if let Some(p) = next.processes.iter().find(|p| p.pid == std::process::id())
             && !p.path.as_os_str().is_empty()
         {
             self.icons.insert(p.path.clone(), Some(self.logo.clone()));
         }
+        self.log.remember_names(&next);
         self.data = next;
         self.pending = false;
     }
 
     fn poll(&mut self, ctx: &Context) {
+        self.update.poll();
+        if let Some(error) = self.log.poll(ctx, self.view.current) {
+            self.error = Some(error);
+        }
         while let Ok(sample) = self.receiver.try_recv() {
             self.apply_sample(sample);
         }
@@ -276,6 +307,7 @@ impl App {
             }
         }
         if ctx.input(|i| i.key_pressed(Key::F5)) {
+            self.log.refresh();
             self.refresh();
         }
     }
@@ -337,7 +369,7 @@ impl App {
                 ui.ctx().send_viewport_cmd(cmd);
             }
         }
-        if matches!(self.view.current, 1 | 6) {
+        if matches!(self.view.current, 1 | 6 | 7) {
             return;
         }
         let search = rect(w / 2. - 202., 7., 404., 32.);
@@ -375,8 +407,11 @@ impl App {
         if resp.changed() {
             self.view.query_changed();
         }
-        let overlay =
-            self.confirmation.is_some() || self.process_menu.is_some() || self.error.is_some();
+        let overlay = self.management.confirm.is_some()
+            || self.management.menu.is_some()
+            || self.confirmation.is_some()
+            || self.process_menu.is_some()
+            || self.error.is_some();
         if !overlay && ui.input(|i| i.modifiers.ctrl && i.key_pressed(Key::F)) {
             resp.request_focus();
         }
@@ -406,7 +441,13 @@ impl App {
         } else {
             16.
         };
-        let pages = &self.locale.text().tabs;
+        let t = self.locale.text();
+        let mut pages = t.tabs.each_ref().to_vec();
+        if w < 1130. {
+            pages[3] = &t.short_login;
+        }
+        pages.push(&t.analytics);
+        let count = pages.len() as f32;
         let widths: Vec<_> = pages
             .iter()
             .enumerate()
@@ -422,11 +463,12 @@ impl App {
         let margin = if w < 1000. { 8. } else { 18. };
         let available = w - margin * 2. - 18.;
         let room = available - widths.iter().sum::<f32>();
-        let padding = (room / 7.).clamp(8., 60.);
+        let padding = (room / count).clamp(8., 60.);
         let mut x = margin;
-        for (i, name) in pages.iter().enumerate() {
-            let width = if room < 7. * padding {
-                available / 7.
+        for i in [0, 1, 2, 3, 4, 5, 7, 6] {
+            let name = pages[i];
+            let width = if room < count * padding {
+                available / count
             } else {
                 widths[i] + padding
             };
@@ -516,14 +558,18 @@ impl App {
             size,
             TEXT,
         );
-        if matches!(self.view.current, 0 | 4) {
+        if matches!(self.view.current, 0 | 3 | 4 | 5) {
             let end = rect(
                 launch.rect.right() + 12.,
                 y - 17.,
                 if compact { 158. } else { 179. },
                 34.,
             );
-            self.end_button(ui, end, size);
+            if matches!(self.view.current, 3 | 5) {
+                self.manage_button(ui, end, size);
+            } else {
+                self.end_button(ui, end, size);
+            }
         }
         let start = (w * 0.32).max(if compact { 326. } else { 373. });
         let width = (w - start) / 4.;
@@ -568,12 +614,20 @@ impl App {
         fill(ui, rect(0., h - FOOTER_H, w, FOOTER_H), 0, FRAME);
         fill(ui, rect(0., h - FOOTER_H, w, 1.), 0, DIVIDER);
         let t = self.locale.text();
-        let status = &t.refresh_status[self.rate];
+        let status = if self.view.current == 7 {
+            &t.history_refresh
+        } else {
+            &t.refresh_status[self.rate]
+        };
         let menu = button(ui, "more", rect(8., y - 14., 244., 28.));
         ui.painter().circle_filled(
             pos2(23., y),
             4.,
-            if self.rate == 3 { METRICS[2] } else { ACCENT },
+            if self.view.current != 7 && self.rate == 3 {
+                METRICS[2]
+            } else {
+                ACCENT
+            },
         );
         label(ui, pos2(38., y - 1.), LEFT, status, 13., SUB);
         glyph(ui, pos2(237., y), '\u{e70e}', 10., SUB);
@@ -611,16 +665,16 @@ fn edges(ctx: &Context, r: Rect) {
     let Some(p) = ctx.pointer_hover_pos() else {
         return;
     };
-    let x = if p.x < 4. {
+    let x = if p.x < RESIZE_EDGE {
         -1
-    } else if p.x > r.right() - 4. {
+    } else if p.x > r.right() - RESIZE_EDGE {
         1
     } else {
         0
     };
-    let y = if p.y < 4. {
+    let y = if p.y < RESIZE_EDGE {
         -1
-    } else if p.y > r.bottom() - 4. {
+    } else if p.y > r.bottom() - RESIZE_EDGE {
         1
     } else {
         0
@@ -649,6 +703,46 @@ impl eframe::App for App {
         input
             .events
             .retain(|e| matches!(e, Event::Screenshot { .. }));
+        if std::env::args().any(|arg| arg == "--controls") {
+            let width = _ctx.content_rect().width();
+            match self.shots.frame {
+                36 | 37 => input.events.push(Event::PointerMoved(pos2(
+                    width - 60.,
+                    if self.shots.frame == 36 { 297. } else { 319. },
+                ))),
+                29..=31 => input.events.push(Event::PointerMoved(pos2(
+                    132. + (width - 182.) * 0.70,
+                    311.,
+                ))),
+                32 => input.events.push(Event::PointerMoved(pos2(
+                    132. + (width - 182.) * 0.134,
+                    297.,
+                ))),
+                33 => input.events.push(Event::PointerMoved(pos2(
+                    132. + (width - 182.) * 0.242,
+                    297.,
+                ))),
+                34 => input.events.push(Event::PointerMoved(pos2(
+                    132. + (width - 182.) * 0.41,
+                    322.,
+                ))),
+                35 => input.events.push(Event::PointerMoved(pos2(
+                    132. + (width - 182.) * 0.94,
+                    401.,
+                ))),
+                23 => input.events.push(Event::PointerMoved(pos2(135., 300.))),
+                24 => input
+                    .events
+                    .push(Event::PointerMoved(pos2(width - 53., 420.))),
+                25 => input
+                    .events
+                    .push(Event::PointerMoved(pos2(132. + (width - 182.) * 0.4, 350.))),
+                27 => input
+                    .events
+                    .push(Event::PointerMoved(pos2(width - 14., 210.))),
+                _ => input.events.push(Event::PointerGone),
+            }
+        }
     }
 
     fn update(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
@@ -672,14 +766,19 @@ impl App {
                     self.selection = None;
                     self.process_menu = None;
                 }
+                if !matches!(self.view.current, 3 | 5) || self.data.processes.is_empty() {
+                    self.management.selected = None;
+                    self.management.menu = None;
+                }
                 let mut top = TITLE_H + NAV_H;
-                if self.view.current != 6 {
+                if self.view.current < 6 {
                     top += TOOLS_H;
                 }
                 self.footer(ui, w, h);
                 let area = rect(0., top, w, h - top - FOOTER_H);
                 match self.view.current {
                     6 => self.settings(ui, area),
+                    7 => self.analytics(ui, area),
                     _ if self.data.processes.is_empty() => label(
                         ui,
                         area.center(),
@@ -691,11 +790,12 @@ impl App {
                     1 => self.performance(ui, area),
                     _ => self.table(ui, area),
                 }
-                if self.view.current != 6 {
+                if self.view.current < 6 {
                     self.toolbar(ui, w);
                 }
             });
         self.process_actions(ctx);
+        self.manage_actions(ctx);
         if self.more {
             let menu = Area::new(Id::new("popup"))
                 .order(Order::Foreground)
@@ -710,6 +810,7 @@ impl App {
                             )
                             .clicked()
                         {
+                            self.log.refresh();
                             self.refresh();
                             self.more = false;
                         }
@@ -738,6 +839,15 @@ impl App {
         }
         if let Some(problem) = self.error {
             let message = self.locale.text().problem(problem);
+            if matches!(problem, Problem::Control(_))
+                && let Some(change) = self.management.submitted.as_ref()
+            {
+                if manage::error_dialog(ctx, change, self.locale.text(), &message) {
+                    self.management.submitted = None;
+                    self.error = None;
+                }
+                return;
+            }
             Window::new("Dispecher")
                 .anchor(CENTER, Vec2::ZERO)
                 .frame(
@@ -755,7 +865,8 @@ impl App {
                     }
                 });
         }
-        if self.confirmation.is_none() && self.error.is_none() {
+        if self.confirmation.is_none() && self.management.confirm.is_none() && self.error.is_none()
+        {
             edges(ctx, screen);
         }
     }

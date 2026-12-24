@@ -78,6 +78,8 @@ pub struct Process {
     pub can_end: bool,
     pub exe: String,
     pub path: PathBuf,
+    /// Optional display-only image when the process handle did not supply a path.
+    pub display_image: Option<PathBuf>,
     pub name: String,
     pub company: String,
     pub window: bool,
@@ -134,6 +136,9 @@ pub struct Sort {
 }
 
 impl Process {
+    pub fn recorder(&self) -> bool {
+        self.name == "Dispecher Metrics" && self.exe.eq_ignore_ascii_case("dispecher.exe")
+    }
     pub fn instance(&self) -> Instance {
         Instance {
             pid: self.pid,
@@ -173,7 +178,7 @@ pub fn groups<'a>(rows: &'a [Process], query: &str, sort: Sort) -> Vec<Group<'a>
     let mut by_image = HashMap::new();
     for p in rows {
         let group = by_image
-            .entry((&p.path, &p.exe, p.system))
+            .entry((&p.path, &p.exe, p.system, p.recorder()))
             .or_insert_with(Group::default);
         group.window |= p.window;
         if !p.matches(&query) {
