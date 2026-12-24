@@ -1,10 +1,10 @@
-# Dispatcher
+# Dispatcher user guide
 
-[Русский](README.md) · **English** · [Latest release](https://github.com/xbadmojox/Dispatcher/releases/latest) · [Restore Windows Task Manager](#restore-windows-task-manager)
+[Русский](README.ru.md) · [Overview](README.md) · [Latest release](https://github.com/xbadmojox/Dispatcher/releases/latest) · [Restore Windows Task Manager](#restore-windows-task-manager)
 
 **Dispatcher is a task manager and resource monitor for Windows 11 x64.** If your computer slows down, open **Processes** to see what is busy now. If the slowdown happened earlier, open **Analytics** to see which apps used the most CPU, memory, disk I/O or network bandwidth during that period. The graphs also show when the computer was asleep or powered off.
 
-Use it alongside Windows Task Manager, or choose to open it with **Ctrl+Shift+Esc**. The app runs locally. Its window title and executable use the spelling **Dispecher**.
+Use it alongside Windows Task Manager, or choose to open it with **Ctrl+Shift+Esc**. The app runs locally. In version 0.2.3, the window title is `Dispecher` and the executable is `dispecher.exe`.
 
 | Download | What you get |
 | --- | --- |
@@ -43,7 +43,7 @@ Download [Dispatcher-Setup.exe](https://github.com/xbadmojox/Dispatcher/releases
 | Command | Effect |
 | --- | --- |
 | `.\Dispatcher-Setup.exe install` | Install in `C:\Program Files\Dispecher` and preserve the current Task Manager selection. |
-| `.\Dispatcher-Setup.exe replace` | Install and make Dispecher the default Task Manager for all users. |
+| `.\Dispatcher-Setup.exe replace` | Install and make Dispatcher the default Task Manager for all users. |
 | `.\Dispatcher-Setup.exe status` | Check which Task Manager is selected and whether the recording service is running. |
 | `.\Dispatcher-Setup.exe restore` | Restore Windows Task Manager for all users. Keep the app, service, history and language preference. |
 | `.\Dispatcher-Setup.exe remove-service` | Stop recording and unregister the service. Keep existing data and settings. |
@@ -66,7 +66,7 @@ Open PowerShell in the installer folder and run the following command, even if t
 .\Dispatcher-Setup.exe restore
 ```
 
-Approve the Windows prompt and check **Ctrl+Shift+Esc** or **Win+R → taskmgr**. Confirm that Windows Task Manager opens before moving or removing the app. You can still run Dispecher from its installation folder.
+Approve the Windows prompt and check **Ctrl+Shift+Esc** or **Win+R → taskmgr**. Confirm that Windows Task Manager opens before moving or removing the app. You can still run Dispatcher from its installation folder.
 
 <details>
 <summary>Manual recovery if you no longer have the installer</summary>
@@ -163,7 +163,7 @@ For a **portable copy**, extract both new files into a fresh folder. Back up you
 
 For an **installed copy**, use the new installer in PowerShell.
 
-1. If Dispecher is the default, run `.\Dispatcher-Setup.exe restore` and verify Windows Task Manager opens. Close Dispecher.
+1. If Dispatcher is the default, run `.\Dispatcher-Setup.exe restore` and verify Windows Task Manager opens. Close Dispatcher.
 2. If the service is installed, run `.\Dispatcher-Setup.exe remove-service` and check `.\Dispatcher-Setup.exe status`. This preserves existing records and settings.
 3. Move the old `Dispecher` installation folder to a backup location. Leave the destination path free.
 4. Run `.\Dispatcher-Setup.exe install` or opt back in with `.\Dispatcher-Setup.exe replace`. Check the app and service, then merge any custom translations into the new dictionary.
