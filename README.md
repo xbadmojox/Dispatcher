@@ -5,7 +5,7 @@
 [![GPL-3.0-only](https://img.shields.io/github/license/xbadmojox/Dispatcher)](LICENSE)
 [![Windows release build](https://github.com/xbadmojox/Dispatcher/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/xbadmojox/Dispatcher/actions/workflows/release.yml)
 
-[Русский](README.ru.md) · [English guide](README.en.md) · [Screenshots](#screenshots) · [Roadmap](ROADMAP.md)
+[Dispatcher website](https://sreda.win/dispatcher) · [Русский](README.ru.md) · [English guide](README.en.md) · [Screenshots](#screenshots) · [Roadmap](ROADMAP.md)
 
 **What slowed down your PC yesterday?** Dispatcher is an open-source task manager for Windows 11 x64 built with Rust. Watch CPU, memory, disk and network usage live. With recording enabled, you can trace a spike back to an app even after it closes.
 
