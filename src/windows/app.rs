@@ -316,7 +316,12 @@ mod tests {
         }
         let link = root.join("Example.lnk");
         create_link(&link, &update, r#"--processStart "Example.exe""#);
-        let linked = from_folder(&link);
+        // Shell may expand the 8.3 components of TEMP when it resolves a shortcut.
+        // Compare both paths while the fixture files still exist.
+        let linked = from_folder(&link)
+            .map(|path| path.canonicalize())
+            .transpose();
+        let expected_target = new.join("Example.exe").canonicalize();
         std::fs::remove_file(link).unwrap();
         let malformed = from_command(&format!(
             r#""{}" --processStart "Example.exe".cmd"#,
@@ -338,10 +343,8 @@ mod tests {
         std::fs::remove_dir(root).unwrap();
         assert_eq!(app, Some(new.join("Example.exe")));
         assert_eq!(other, Some(update.clone()));
-        assert_eq!(
-            (linked, malformed),
-            (Some(new.join("Example.exe")), Some(update))
-        );
+        assert_eq!(linked.unwrap(), Some(expected_target.unwrap()));
+        assert_eq!(malformed, Some(update));
     }
 
     #[test]
