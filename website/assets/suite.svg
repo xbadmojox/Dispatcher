@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 646 408">
+  <defs>
+    <pattern id="grid" width="72" height="44" patternUnits="userSpaceOnUse"><path d="M0 22 36 0 72 22 36 44Z" fill="none" stroke="#748ba8" stroke-opacity=".16"/><circle cx="36" r="1.7" fill="#abc7e2" opacity=".37"/></pattern>
+    <radialGradient id="fade"><stop offset=".6" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <mask id="edge"><ellipse cx="323" cy="210" rx="341" ry="208" fill="url(#fade)"/></mask>
+    <filter id="blur" x="-60%" y="-70%" width="220%" height="240%"><feGaussianBlur stdDeviation="13"/></filter>
+    <path id="face" d="M-116 -11 -24 -67Q0 -81 24 -67L116 -11Q134 0 116 11L24 67Q0 81 -24 67L-116 11Q-134 0 -116 -11Z"/>
+    <path id="edgeWall" d="M-125 0V16Q-125 22 -116 27L-24 83Q0 97 24 83L116 27Q125 22 125 16V0Z"/>
+    <linearGradient id="side"><stop stop-color="#10202b"/><stop offset=".43" stop-color="#121b23"/><stop offset=".5" stop-color="#455464"/><stop offset=".57" stop-color="#18222e"/><stop offset="1" stop-color="#0e1920"/></linearGradient>
+    <linearGradient id="taskbar" x1="0" y1="0" x2=".28" y2="1"><stop stop-color="#643829"/><stop offset="1" stop-color="#251e21"/></linearGradient>
+    <linearGradient id="folder" x1="0" y1="0" x2=".28" y2="1"><stop stop-color="#244968"/><stop offset="1" stop-color="#112336"/></linearGradient>
+    <linearGradient id="gear" x1="0" y1="0" x2=".28" y2="1"><stop stop-color="#514072"/><stop offset="1" stop-color="#231e35"/></linearGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2=".28" y2="1"><stop stop-color="#1b735b"/><stop offset="1" stop-color="#0e352c"/></linearGradient>
+  </defs>
+  <g mask="url(#edge)">
+    <path fill="url(#grid)" d="M0 0h646v408H0z"/>
+    <path d="m-20 177 119-73 62 0 175 107m337-60-154-94-80 0-91 56M11 341l119-73 53 0 88-54M618 338l-112-68-46 0-91-55" stroke="#699494" stroke-width="1.5" opacity=".6" fill="none"/>
+    <g fill="#91dabc"><circle cx="99" cy="104" r="3"/><circle cx="519" cy="57" r="3"/><circle cx="130" cy="268" r="3"/><circle cx="506" cy="270" r="3"/></g>
+  </g>
+  <g transform="translate(323 95)" fill="#ffb77c">
+    <use href="#face" y="34" fill="#02070c" filter="url(#blur)"/>
+    <use href="#face" y="21" opacity=".28" filter="url(#blur)"/>
+    <use href="#face" y="17" stroke="#ffb77c" stroke-width="2" opacity=".76"/>
+    <use href="#edgeWall" fill="url(#side)"/>
+    <use href="#edgeWall" opacity=".11"/>
+    <use href="#face" fill="url(#taskbar)" stroke="#ffb77c" stroke-width="2" stroke-opacity=".78"/>
+    <use href="#face" transform="scale(.93)" fill="none" stroke="#ffb77c" stroke-opacity=".23"/>
+    <path d="m64 51 24-14" stroke="#ffb77c" stroke-width="3" stroke-linecap="round"/>
+    <g transform="matrix(2.5 -1.32 2.12 1.56 -74 -9)"><rect x="4" y="2" width="24" height="19" rx="4" fill="#ffc388"/><path d="M9 7h3v3H9zm5.5 0h3v3h-3zM20 7h3v3h-3zM9 13h3v3H9zm5.5 0h3v3h-3zM20 13h3v3h-3z" fill="#9d542c"/><rect x="1" y="23" width="30" height="6" rx="2" fill="#f69763"/><path d="M9 26h3m2 0h4m2 0h3" stroke="#ffecd2" stroke-width="2"/></g>
+  </g>
+  <g transform="translate(176 184)" fill="#76cfff">
+    <use href="#face" y="34" fill="#02070c" filter="url(#blur)"/>
+    <use href="#face" y="21" opacity=".28" filter="url(#blur)"/>
+    <use href="#face" y="17" stroke="#76cfff" stroke-width="2" opacity=".76"/>
+    <use href="#edgeWall" fill="url(#side)"/>
+    <use href="#edgeWall" opacity=".11"/>
+    <use href="#face" fill="url(#folder)" stroke="#76cfff" stroke-width="2" stroke-opacity=".78"/>
+    <use href="#face" transform="scale(.93)" fill="none" stroke="#76cfff" stroke-opacity=".23"/>
+    <path d="m64 51 24-14" stroke="#76cfff" stroke-width="3" stroke-linecap="round"/>
+    <g transform="matrix(2.5 -1.32 2.12 1.56 -74 -9)"><path fill="#348cd0" d="M1 8a3 3 0 0 1 3-3h8l4 4h11a3 3 0 0 1 3 3v13H1z"/><rect x="4" y="11" width="23" height="9" rx="1" fill="#c6efff"/><path fill="#76cfff" d="M1 15h11l4-2h13a2 2 0 0 1 2 2l-2 11q-.2 2-3 2H5q-2.6 0-3-2z"/></g>
+  </g>
+  <g transform="translate(470 184)" fill="#c5a5ff">
+    <use href="#face" y="34" fill="#02070c" filter="url(#blur)"/>
+    <use href="#face" y="21" opacity=".28" filter="url(#blur)"/>
+    <use href="#face" y="17" stroke="#c5a5ff" stroke-width="2" opacity=".76"/>
+    <use href="#edgeWall" fill="url(#side)"/>
+    <use href="#edgeWall" opacity=".11"/>
+    <use href="#face" fill="url(#gear)" stroke="#c5a5ff" stroke-width="2" stroke-opacity=".78"/>
+    <use href="#face" transform="scale(.93)" fill="none" stroke="#c5a5ff" stroke-opacity=".23"/>
+    <path d="m64 51 24-14" stroke="#c5a5ff" stroke-width="3" stroke-linecap="round"/>
+    <g transform="matrix(2.5 -1.32 2.12 1.56 -74 -9)"><g fill="#bda5ff"><rect id="tooth" x="13" y="1" width="6" height="9" rx="1"/><use href="#tooth" transform="rotate(45 16 16)"/><use href="#tooth" transform="rotate(90 16 16)"/><use href="#tooth" transform="rotate(135 16 16)"/><use href="#tooth" transform="rotate(180 16 16)"/><use href="#tooth" transform="rotate(225 16 16)"/><use href="#tooth" transform="rotate(270 16 16)"/><use href="#tooth" transform="rotate(315 16 16)"/><circle cx="16" cy="16" r="8" fill="none" stroke="#bda5ff" stroke-width="7"/><circle cx="16" cy="16" r="5.5" fill="none" stroke="#8173bf" stroke-width="2"/></g></g>
+  </g>
+  <g transform="translate(323 263)" fill="#88ffce">
+    <use href="#face" y="34" fill="#02070c" filter="url(#blur)"/>
+    <use href="#face" y="21" opacity=".28" filter="url(#blur)"/>
+    <use href="#face" y="17" stroke="#88ffce" stroke-width="2" opacity=".76"/>
+    <use href="#edgeWall" fill="url(#side)"/>
+    <use href="#edgeWall" opacity=".11"/>
+    <use href="#face" fill="url(#logo)" stroke="#88ffce" stroke-width="2" stroke-opacity=".78"/>
+    <use href="#face" transform="scale(.93)" fill="none" stroke="#88ffce" stroke-opacity=".23"/>
+    <path d="m64 51 24-14" stroke="#88ffce" stroke-width="3" stroke-linecap="round"/>
+    <g transform="matrix(2.5 -1.32 2.12 1.56 -74 -9)"><rect x="1" y="17" width="8" height="13" rx="1.7"/><rect x="12" y="10" width="8" height="20" rx="1.7"/><rect x="23" y="3" width="8" height="27" rx="1.7"/></g>
+  </g>
+</svg>
