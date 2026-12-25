@@ -20,12 +20,19 @@ pub(super) fn spark(ui: &Ui, r: Rect, index: usize, history: &History) {
         })
         .collect();
     let color = METRICS[index];
-    let fill = color.gamma_multiply(0.13);
+    paint_curve(ui.painter(), r, &points, Stroke::new(1.45_f32, color), 0.13);
+}
+
+fn paint_curve(paint: &Painter, r: Rect, points: &[Pos2], stroke: Stroke, opacity: f32) {
+    let fill = stroke.color.gamma_multiply(opacity);
+    // Chord error falls quadratically with the number of steps. Give taller
+    // plots more detail at sharp peaks without increasing work on the toolbar.
+    let steps = (r.height().sqrt().ceil() as usize).clamp(8, 32);
     for run in points.split(|p| !p.y.is_finite()) {
         if run.len() < 2 {
             continue;
         }
-        let line = spark_curve(run);
+        let line = smooth_curve(run, steps);
         let mut mesh = Mesh::default();
         mesh.reserve_vertices(2 * line.len());
         mesh.reserve_triangles(2 * (line.len() - 1));
@@ -38,16 +45,15 @@ pub(super) fn spark(ui: &Ui, r: Rect, index: usize, history: &History) {
                 mesh.add_triangle(k, k - 1, k + 1);
             }
         }
-        ui.painter().add(mesh);
-        ui.painter().line(line, Stroke::new(1.45_f32, color));
+        paint.add(mesh);
+        paint.line(line, stroke);
     }
 }
 
 // Monotone cubic Hermite interpolation for equally spaced readings. The harmonic
 // mean limits the slope on steep transitions, and turns have a flat tangent.
-fn spark_curve(points: &[Pos2]) -> Vec<Pos2> {
-    const STEPS: usize = 8;
-    let mut line = Vec::with_capacity(1 + STEPS * (points.len() - 1));
+fn smooth_curve(points: &[Pos2], steps: usize) -> Vec<Pos2> {
+    let mut line = Vec::with_capacity(1 + steps * (points.len() - 1));
     line.push(points[0]);
     let mut start = points[1].y - points[0].y;
     for (i, pair) in points.windows(2).enumerate() {
@@ -59,8 +65,8 @@ fn spark_curve(points: &[Pos2]) -> Vec<Pos2> {
             None => delta,
         };
         if start != delta || end != delta {
-            for step in 1..STEPS {
-                let t = step as f32 / STEPS as f32;
+            for step in 1..steps {
+                let t = step as f32 / steps as f32;
                 let y = a.y
                     + delta * t * t * (3. - 2. * t)
                     + t * (1. - t) * ((1. - t) * start - t * end);
@@ -81,6 +87,7 @@ fn graph(ui: &Ui, r: Rect, index: usize, history: &History, large: bool) -> f32 
             .points
             .iter()
             .map(|p| p[index])
+            .filter(|v| v.is_finite())
             .fold(1., f32::max)
             .ceil()
     } else {
@@ -96,26 +103,22 @@ fn graph(ui: &Ui, r: Rect, index: usize, history: &History, large: bool) -> f32 
             paint.hline(r.x_range(), y, Stroke::new(1_f32, DIVIDER));
         }
     }
-    let mut previous = None;
-    for (i, p) in history.points.iter().rev().enumerate() {
-        if !p[index].is_finite() {
-            previous = None;
-            continue;
-        }
-        let pt = pos2(
-            r.right() - r.width() * i as f32 / 59.,
-            r.bottom() - r.height() * p[index].clamp(0., max) / max,
-        );
-        if let Some(last) = previous {
-            paint.add(Shape::convex_polygon(
-                vec![pt, last, pos2(last.x, r.bottom()), pos2(pt.x, r.bottom())],
-                c.gamma_multiply(0.18),
-                Stroke::NONE,
-            ));
-            paint.line_segment([pt, last], Stroke::new(if large { 1.6 } else { 1_f32 }, c));
-        }
-        previous = Some(pt);
-    }
+    let points: Vec<_> = history
+        .points
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, p)| {
+            let y = if p[index].is_finite() {
+                r.bottom() - r.height() * p[index].clamp(0., max) / max
+            } else {
+                f32::NAN
+            };
+            pos2(r.right() - r.width() * i as f32 / 59., y)
+        })
+        .collect();
+    let stroke = Stroke::new(if large { 1.6 } else { 1_f32 }, c);
+    paint_curve(&paint.with_clip_rect(r), r, &points, stroke, 0.18);
     paint.rect_stroke(
         r,
         0,
@@ -458,20 +461,78 @@ mod tests {
     fn spark_lines(values: &[f32], width: f32) -> Vec<Vec<Pos2>> {
         let mut history = History::default();
         history.points.extend(values.iter().map(|&v| [v; 4]));
+        painted_lines(|ui| spark(ui, rect(0., 0., width, 20.), 0, &history))
+    }
+
+    fn painted_lines(draw: impl Fn(&Ui)) -> Vec<Vec<Pos2>> {
         let frame = Context::default().run(RawInput::default(), |ctx| {
             CentralPanel::default().show(ctx, |ui| {
-                spark(ui, rect(0., 0., width, 20.), 0, &history);
+                draw(ui);
             });
         });
         frame
             .shapes
             .into_iter()
             .filter_map(|s| match s.shape {
-                Shape::LineSegment { points, .. } => Some(points.to_vec()),
+                Shape::LineSegment { points, stroke } if stroke.color != DIVIDER => {
+                    Some(points.to_vec())
+                }
                 Shape::Path(path) if !path.closed => Some(path.points),
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn performance_rounds_peaks_on_both_the_main_chart_and_the_previews() {
+        let mut history = History::default();
+        history.points.extend([[0.; 4], [80.; 4], [0.; 4]]);
+        for (large, width, height, peak_x, peak_y, offset, chord_y) in [
+            (true, 944., 400., 928., 80., 4., 160.),
+            (false, 59., 40., 58., 8., 0.25, 16.),
+        ] {
+            let lines = painted_lines(|ui| {
+                graph(ui, rect(0., 0., width, height), 0, &history, large);
+            });
+            assert_eq!(height_at(&lines, peak_x), Some(peak_y));
+            for x in [peak_x - offset, peak_x + offset] {
+                let y = height_at(&lines, x).unwrap();
+                assert!(
+                    (peak_y..chord_y).contains(&y),
+                    "large={large}, x={x}, y={y}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn performance_network_leaves_missing_samples_out_of_the_scale_and_line() {
+        for missing in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let mut history = History::default();
+            for value in [1., 2.5, missing, 1., 1.5] {
+                history.points.push_back([0., 0., 0., value]);
+            }
+            let lines = painted_lines(|ui| {
+                let max = graph(ui, rect(0., 0., 590., 120.), 3, &history, true);
+                assert_eq!(max, 3.);
+            });
+            // Five readings occupy the rightmost five of 60 slots.
+            assert_eq!(height_at(&lines, 540.), None);
+            assert_eq!(height_at(&lines, 560.), Some(20.));
+            assert_eq!(height_at(&lines, 570.), None);
+            assert_eq!(height_at(&lines, 590.), Some(60.));
+        }
+    }
+
+    #[test]
+    fn performance_keeps_the_network_baseline_visible_at_zero_traffic() {
+        let mut history = History::default();
+        history.points.extend([[0.; 4]; 2]);
+        let lines = painted_lines(|ui| {
+            let max = graph(ui, rect(0., 0., 590., 120.), 3, &history, true);
+            assert_eq!(max, 1.);
+        });
+        assert_eq!(height_at(&lines, 585.), Some(120.));
     }
 
     fn height_at(lines: &[Vec<Pos2>], x: f32) -> Option<f32> {

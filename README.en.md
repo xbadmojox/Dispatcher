@@ -32,7 +32,7 @@ You need Windows 11 x64 and a graphics driver with OpenGL support. The portable 
 | Services | Check each service's status, PID and startup type. Start or stop it, or change its startup type. |
 | Analytics | Compare apps over time, inspect peaks and find gaps caused by sleep or a restart. |
 
-The toolbar charts show up to 32 recent samples. The smooth curves preserve peak values and leave gaps where readings are missing.
+The toolbar charts show up to 32 recent samples. In **Performance**, the main chart and the four previews on the left show up to 60 samples. The smooth curves preserve peak values and leave gaps where readings are missing.
 
 Hover over a scrollbar to widen it, then drag the handle. **Settings** lets you keep the window on top, change the refresh interval or pause live updates. **Run new task** opens an executable.
 
